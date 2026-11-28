@@ -13,7 +13,7 @@ const AI_SOURCE_PATTERNS = [
 
 const WORLD_SOURCE_PATTERNS = [/bbc/i, /cnn/i, /jiji/i];
 
-const ENTERTAINMENT_SOURCE_PATTERNS = [/エンタメ/, /ナタリー/, /oricon/i, /モデルプレス/];
+const ENTERTAINMENT_SOURCE_PATTERNS = [/エンタメ/, /芸能/];
 
 const DEFAULT_NOTICE =
   "AI分析に失敗したため、RSS記事を新着順で簡易配信しています。";

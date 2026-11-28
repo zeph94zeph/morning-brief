@@ -40,7 +40,7 @@ describe("buildFallbackAnalysis", () => {
   it("エンタメ系のフィードは entertainment_news に入れる", () => {
     const analysis = buildFallbackAnalysis([
       {
-        authorId: "ORICON NEWS",
+        authorId: "日刊スポーツ 芸能",
         text: "Ent title\nEnt detail",
         enrichedText: "Ent title\nEnt detail",
         createdAt: "2026-06-12T00:00:00.000Z",
