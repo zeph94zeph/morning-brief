@@ -198,6 +198,11 @@ export const settings: Settings = {
       { name: "時事通信",          url: "https://www.jiji.com/rss/ranking.rdf" },
       { name: "CNN Japan",        url: "https://feeds.cnn.co.jp/cnn/rss" },
       { name: "NHK 国際",          url: "https://news.web.nhk/n-data/conf/na/rss/cat6.xml" },
+      // ── エンタメ（世間の話題） ────────────────────────────────
+      // トピックス（編集部が選んだ注目記事）なので、話題の大きさの目安になる
+      { name: "Yahoo!ニュース エンタメ", url: "https://news.yahoo.co.jp/rss/topics/entertainment.xml" },
+      { name: "Yahoo!ニュース エンタメ全般", url: "https://news.yahoo.co.jp/rss/categories/entertainment.xml" },
+      { name: "日刊スポーツ 芸能",  url: "https://www.nikkansports.com/entertainment/atom.xml" },
       // ── AI 専門メディア ──────────────────────────────────────
       { name: "TechCrunch AI",    url: "https://techcrunch.com/category/artificial-intelligence/feed/" },
       { name: "VentureBeat AI",   url: "https://venturebeat.com/category/ai/feed/" },

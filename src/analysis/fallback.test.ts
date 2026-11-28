@@ -37,6 +37,19 @@ describe("buildFallbackAnalysis", () => {
     expect(analysis.political_economic_news[0]?.title).toBe("Politics title");
   });
 
+  it("エンタメ系のフィードは entertainment_news に入れる", () => {
+    const analysis = buildFallbackAnalysis([
+      {
+        authorId: "日刊スポーツ 芸能",
+        text: "Ent title\nEnt detail",
+        enrichedText: "Ent title\nEnt detail",
+        createdAt: "2026-06-12T00:00:00.000Z",
+        url: "https://example.com/ent",
+      },
+    ]);
+    expect(analysis.entertainment_news[0]?.title).toBe("Ent title");
+  });
+
   it("adds a fallback notice to the first item", () => {
     const analysis = buildFallbackAnalysis(tweets);
     const firstDetail = analysis.political_economic_news[0]?.details[0];
