@@ -12,6 +12,7 @@ const SECTIONS = [
   ["world_news", "世界のニュース"],
   ["political_economic_news", "日本の政治・経済"],
   ["ai_news", "AIニュース"],
+  ["entertainment_news", "エンタメ"],
 ] as const;
 
 /**

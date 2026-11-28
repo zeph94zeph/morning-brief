@@ -30,6 +30,7 @@ describe("postToLine", () => {
       political_economic_news: [item("国内A", ["NHK", "時事通信"])],
       world_news: [item("海外B", ["BBC", "NHK"])],
       ai_news: [item("AI C", ["TechCrunch"])],
+      entertainment_news: [item("エンタメD", ["ORICON NEWS"])],
       tool_recommendations: [],
     };
     await postToLine(analysis, config);
@@ -38,10 +39,10 @@ describe("postToLine", () => {
     const text: string = body.messages[0].text;
     expect(text.match(/出典/g)).toHaveLength(1);
     // 出典は読み上げ順（世界 → 日本 → AI）に並ぶ
-    expect(text.trimEnd().endsWith("本日の出典。\nBBC、NHK、時事通信、TechCrunch。")).toBe(true);
+    expect(text.trimEnd().endsWith("本日の出典。\nBBC、NHK、時事通信、TechCrunch、ORICON NEWS。")).toBe(true);
   });
 
-  it("世界のニュース → 日本の政治・経済 → AIニュースの順に読み上げる", async () => {
+  it("世界のニュース → 日本の政治・経済 → AIニュース → エンタメの順に読み上げる", async () => {
     const fetchMock = vi.fn((_url: string, _init?: RequestInit) =>
       Promise.resolve(new Response("{}")),
     );
@@ -52,6 +53,7 @@ describe("postToLine", () => {
         political_economic_news: [item("国内A", [])],
         world_news: [item("海外B", [])],
         ai_news: [item("AI C", [])],
+        entertainment_news: [item("エンタメD", [])],
         tool_recommendations: [],
       },
       config,
@@ -65,6 +67,7 @@ describe("postToLine", () => {
     expect(world).toBeGreaterThan(-1);
     expect(world).toBeLessThan(japan);
     expect(japan).toBeLessThan(ai);
+    expect(ai).toBeLessThan(text.indexOf("エンタメ。"));
   });
 });
 
@@ -80,6 +83,7 @@ describe("postToLine の読み上げリンク", () => {
         political_economic_news: [],
         world_news: [item("海外B", [])],
         ai_news: [],
+        entertainment_news: [],
         tool_recommendations: [],
       },
       config,
