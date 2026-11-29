@@ -203,6 +203,12 @@ export const settings: Settings = {
       { name: "Yahoo!ニュース エンタメ", url: "https://news.yahoo.co.jp/rss/topics/entertainment.xml" },
       { name: "Yahoo!ニュース エンタメ全般", url: "https://news.yahoo.co.jp/rss/categories/entertainment.xml" },
       { name: "日刊スポーツ 芸能",  url: "https://www.nikkansports.com/entertainment/atom.xml" },
+      // ── スポーツ ──────────────────────────────────────────
+      // 「日刊スポーツ 芸能」はエンタメ扱い。名前に「スポーツ」を含むフィードは簡易版でスポーツに入る
+      { name: "Yahoo!ニュース スポーツ", url: "https://news.yahoo.co.jp/rss/topics/sports.xml" },
+      { name: "Yahoo!ニュース スポーツ全般", url: "https://news.yahoo.co.jp/rss/categories/sports.xml" },
+      { name: "日刊スポーツ 野球",  url: "https://www.nikkansports.com/baseball/atom.xml" },
+      { name: "日刊スポーツ サッカー", url: "https://www.nikkansports.com/soccer/atom.xml" },
       // ── AI 専門メディア ──────────────────────────────────────
       { name: "TechCrunch AI",    url: "https://techcrunch.com/category/artificial-intelligence/feed/" },
       { name: "VentureBeat AI",   url: "https://venturebeat.com/category/ai/feed/" },

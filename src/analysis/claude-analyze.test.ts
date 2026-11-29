@@ -83,6 +83,7 @@ const analysisJson = {
   world_news: [],
   ai_news: [],
   entertainment_news: [],
+  sports_news: [],
   tool_recommendations: [],
 };
 

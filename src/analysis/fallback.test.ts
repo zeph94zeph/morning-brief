@@ -50,6 +50,20 @@ describe("buildFallbackAnalysis", () => {
     expect(analysis.entertainment_news[0]?.title).toBe("Ent title");
   });
 
+  it("スポーツ系のフィードは sports_news に入れる", () => {
+    const analysis = buildFallbackAnalysis([
+      {
+        authorId: "日刊スポーツ 野球",
+        text: "Sports title\nSports detail",
+        enrichedText: "Sports title\nSports detail",
+        createdAt: "2026-06-12T00:00:00.000Z",
+        url: "https://example.com/sports",
+      },
+    ]);
+    expect(analysis.sports_news[0]?.title).toBe("Sports title");
+    expect(analysis.entertainment_news).toHaveLength(0);
+  });
+
   it("adds a fallback notice to the first item", () => {
     const analysis = buildFallbackAnalysis(tweets);
     const firstDetail = analysis.political_economic_news[0]?.details[0];

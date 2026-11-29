@@ -9,7 +9,7 @@ export const URL_SUMMARY_PROMPT = `以下の記事本文を200文字以内の日
 export const TREND_ANALYSIS_PROMPT = `あなたは日本語で情報を届けるニュースアナリストです。以下のJSONデータは、各種ニュースソースから収集した最新24時間以内の記事です。
 
 タスク:
-このデータを分析して、以下の4カテゴリそれぞれから「最も重要なニュース3選」を選んでください。
+このデータを分析して、以下の5カテゴリそれぞれから「最も重要なニュース3選」を選んでください。
 
 カテゴリ（優先順位: ai_news → world_news → political_economic_news の順で判定すること）:
 1. political_economic_news: 日本の政治・経済ニュース
@@ -20,6 +20,9 @@ export const TREND_ANALYSIS_PROMPT = `あなたは日本語で情報を届ける
 3. ai_news: AIテクノロジーニュース（国内外問わず、新モデル・ツール・研究・AI企業動向・規制など）
 4. entertainment_news: エンタメ（国内外の芸能・音楽・映画・ドラマ・アニメ・配信・話題のテレビ番組など）
    ※ 世間で話題になっている度合い（インパクト）が大きい順に並べること。1件目が最も話題のもの
+5. sports_news: スポーツ（国内外の野球・サッカー・大相撲・テニス・ゴルフ・五輪など。日本人選手の活躍を含む）
+   ※ 世間で話題になっている度合い（インパクト）が大きい順に並べること。1件目が最も話題のもの
+   ※ 芸能・エンタメ色の強い話題（選手の結婚・タレント活動など）は entertainment_news へ
 
 出力は以下のJSON構造に従ってください:
 {
@@ -27,6 +30,7 @@ export const TREND_ANALYSIS_PROMPT = `あなたは日本語で情報を届ける
   "world_news": [{"title": "見出し", "details": ["詳細1", "詳細2"], "sources": ["https://..."], "source_names": ["媒体名"]}],
   "ai_news": [{"title": "見出し", "details": ["詳細1", "詳細2"], "sources": ["https://..."], "source_names": ["媒体名"]}],
   "entertainment_news": [{"title": "見出し", "details": ["詳細1"], "sources": ["https://..."], "source_names": ["媒体名"]}],
+  "sports_news": [{"title": "見出し", "details": ["詳細1"], "sources": ["https://..."], "source_names": ["媒体名"]}],
   "tool_recommendations": [{"tool": "ツール名", "verdict": "推奨", "reason": "理由（80文字以内）", "sources": ["https://..."], "category": "watched"}]
 }
 
@@ -65,7 +69,10 @@ const CATEGORY_DEFINITIONS = `カテゴリ（優先順位: ai_news → world_new
    ※ 除外: AIやテクノロジー関連のニュースはこのカテゴリに含めない（ai_newsへ）
 3. ai_news: AIテクノロジーニュース（国内外問わず、新モデル・ツール・研究・AI企業動向・規制など）
 4. entertainment_news: エンタメ（国内外の芸能・音楽・映画・ドラマ・アニメ・配信・話題のテレビ番組など）
-   ※ 世間で話題になっている度合い（インパクト）が大きい順に並べること。1件目が最も話題のもの`;
+   ※ 世間で話題になっている度合い（インパクト）が大きい順に並べること。1件目が最も話題のもの
+5. sports_news: スポーツ（国内外の野球・サッカー・大相撲・テニス・ゴルフ・五輪など。日本人選手の活躍を含む）
+   ※ 世間で話題になっている度合い（インパクト）が大きい順に並べること。1件目が最も話題のもの
+   ※ 芸能・エンタメ色の強い話題（選手の結婚・タレント活動など）は entertainment_news へ`;
 
 /** 1段階目: 記事を読み、ウェブ検索で裏付けを取りながら調査メモを書く */
 export const CLAUDE_RESEARCH_SYSTEM = `あなたは毎朝の日本語ニュースブリーフを担当する調査記者です。

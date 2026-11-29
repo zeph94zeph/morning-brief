@@ -21,6 +21,7 @@ const analysis: Analysis = {
   world_news: [item("海外B")],
   ai_news: [item("AI C")],
   entertainment_news: [item("エンタメD")],
+  sports_news: [item("スポーツE")],
   tool_recommendations: [
     { tool: "Codex", verdict: "注視", reason: "理由", sources: [], category: "watched" },
   ],
@@ -43,9 +44,9 @@ const audioResponse = {
 beforeEach(() => mockGenerate.mockReset());
 
 describe("buildSpeechScript", () => {
-  it("世界 → 日本 → AI → エンタメ → ツールの順に読む", () => {
+  it("世界 → 日本 → AI → エンタメ → スポーツ → ツールの順に読む", () => {
     const script = buildSpeechScript(analysis, new Date("2026-11-19T00:00:00Z"));
-    const order = ["世界のニュース", "日本の政治・経済", "AIニュース", "エンタメ", "AIツール"].map((w) =>
+    const order = ["世界のニュース", "日本の政治・経済", "AIニュース", "エンタメ", "スポーツ", "AIツール"].map((w) =>
       script.indexOf(w),
     );
     expect(order.every((i) => i >= 0)).toBe(true);

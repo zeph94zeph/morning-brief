@@ -56,6 +56,7 @@ function buildMessages(
     { title: "日本の政治・経済",  items: analysis.political_economic_news },
     { title: "AIニュース",        items: analysis.ai_news },
     { title: "エンタメ",          items: analysis.entertainment_news },
+    { title: "スポーツ",          items: analysis.sports_news },
   ];
 
   for (const section of sections) {
