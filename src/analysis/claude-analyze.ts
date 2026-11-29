@@ -217,7 +217,7 @@ function findBodies(tweet: RawTweet, urlContents: Map<string, string>): string[]
  */
 function clampCounts(raw: unknown, maxDetails: number): unknown {
   const data = raw as Record<string, unknown>;
-  for (const key of ["political_economic_news", "world_news", "ai_news", "entertainment_news"]) {
+  for (const key of ["political_economic_news", "world_news", "ai_news", "entertainment_news", "sports_news"]) {
     const items = data[key];
     if (!Array.isArray(items)) continue;
     data[key] = items.slice(0, 3).map((item: Record<string, unknown>) => ({

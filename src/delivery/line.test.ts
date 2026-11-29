@@ -31,6 +31,7 @@ describe("postToLine", () => {
       world_news: [item("海外B", ["BBC", "NHK"])],
       ai_news: [item("AI C", ["TechCrunch"])],
       entertainment_news: [item("エンタメD", ["ORICON NEWS"])],
+      sports_news: [item("スポーツE", ["日刊スポーツ"])],
       tool_recommendations: [],
     };
     await postToLine(analysis, config);
@@ -39,10 +40,10 @@ describe("postToLine", () => {
     const text: string = body.messages[0].text;
     expect(text.match(/出典/g)).toHaveLength(1);
     // 出典は読み上げ順（世界 → 日本 → AI）に並ぶ
-    expect(text.trimEnd().endsWith("本日の出典。\nBBC、NHK、時事通信、TechCrunch、ORICON NEWS。")).toBe(true);
+    expect(text.trimEnd().endsWith("本日の出典。\nBBC、NHK、時事通信、TechCrunch、ORICON NEWS、日刊スポーツ。")).toBe(true);
   });
 
-  it("世界のニュース → 日本の政治・経済 → AIニュース → エンタメの順に読み上げる", async () => {
+  it("世界のニュース → 日本の政治・経済 → AIニュース → エンタメ → スポーツの順に読み上げる", async () => {
     const fetchMock = vi.fn((_url: string, _init?: RequestInit) =>
       Promise.resolve(new Response("{}")),
     );
@@ -54,6 +55,7 @@ describe("postToLine", () => {
         world_news: [item("海外B", [])],
         ai_news: [item("AI C", [])],
         entertainment_news: [item("エンタメD", [])],
+        sports_news: [item("スポーツE", [])],
         tool_recommendations: [],
       },
       config,
@@ -68,6 +70,7 @@ describe("postToLine", () => {
     expect(world).toBeLessThan(japan);
     expect(japan).toBeLessThan(ai);
     expect(ai).toBeLessThan(text.indexOf("エンタメ。"));
+    expect(text.indexOf("エンタメ。")).toBeLessThan(text.indexOf("スポーツ。"));
   });
 });
 
@@ -84,6 +87,7 @@ describe("postToLine の読み上げリンク", () => {
         world_news: [item("海外B", [])],
         ai_news: [],
         entertainment_news: [],
+        sports_news: [],
         tool_recommendations: [],
       },
       config,

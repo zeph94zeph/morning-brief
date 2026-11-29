@@ -25,6 +25,8 @@ export const AnalysisSchema = z.object({
       ai_news: z.array(NewsItemSchema).max(3),
       /** エンタメ（インパクトの大きい順）。古い brief.json / 応答との互換のため既定値は [] */
       entertainment_news: z.array(NewsItemSchema).max(3).default([]),
+      /** スポーツ（インパクトの大きい順）。互換のため既定値は [] */
+      sports_news: z.array(NewsItemSchema).max(3).default([]),
       tool_recommendations: z.array(ToolRecommendationSchema).default([]),
 });
 

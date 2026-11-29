@@ -15,6 +15,9 @@ const WORLD_SOURCE_PATTERNS = [/bbc/i, /cnn/i, /jiji/i];
 
 const ENTERTAINMENT_SOURCE_PATTERNS = [/エンタメ/, /芸能/];
 
+// 「日刊スポーツ 芸能」はエンタメに入れたいので、エンタメより後に判定する
+const SPORTS_SOURCE_PATTERNS = [/スポーツ/, /sports/i];
+
 const DEFAULT_NOTICE =
   "AI分析に失敗したため、RSS記事を新着順で簡易配信しています。";
 
@@ -28,6 +31,7 @@ export function buildFallbackAnalysis(
     world_news: [],
     ai_news: [],
     entertainment_news: [],
+    sports_news: [],
     tool_recommendations: [],
   };
 
@@ -52,10 +56,13 @@ function selectBucket(
   sourceName: string,
 ): keyof Pick<
   Analysis,
-  "political_economic_news" | "world_news" | "ai_news" | "entertainment_news"
+  "political_economic_news" | "world_news" | "ai_news" | "entertainment_news" | "sports_news"
 > {
   if (ENTERTAINMENT_SOURCE_PATTERNS.some((pattern) => pattern.test(sourceName))) {
     return "entertainment_news";
+  }
+  if (SPORTS_SOURCE_PATTERNS.some((pattern) => pattern.test(sourceName))) {
+    return "sports_news";
   }
   if (AI_SOURCE_PATTERNS.some((pattern) => pattern.test(sourceName))) {
     return "ai_news";
@@ -86,6 +93,7 @@ function addFallbackNotice(analysis: Analysis, notice: string): void {
     analysis.world_news,
     analysis.ai_news,
     analysis.entertainment_news,
+    analysis.sports_news,
   ];
   const firstBucket = buckets.find((bucket) => bucket.length > 0);
   const firstItem = firstBucket?.[0];
