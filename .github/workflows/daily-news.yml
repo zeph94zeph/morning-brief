@@ -1,18 +1,17 @@
 name: Morning Brief
 
-# 配信は毎朝 04:52 JST に Claude の Routine がこのワークフローを
-# workflow_dispatch（source=routine）で起動する。手動実行は待ち時間がほぼないので 05:00 前後に届く。
-# GitHub の schedule は数時間遅れる（実測 2〜6時間）ため予備として残し、
-# 当日分がすでに配信済みなら何もしない。
+# GitHub Actions のみで実行。時刻は UTC（日本時間は +9 時間）。
+# 04:57 JST に起動し、未配信なら 05:12 JST を予備とする。
 on:
   workflow_dispatch:   # 手動実行ボタン
     inputs:
       source:
-        description: '起動元。routine のときは直近6時間に配信済みなら止める（手動実行は manual のままでよい）'
+        description: '起動元。routine は日本時間の当日分が配信済みなら止める。manual は明示的な再配信用。'
         required: false
         default: manual
   schedule:
-    - cron: '37 18 * * *'  # 予備。03:37 JST 指定だが実際は 06〜08時台に始まることが多い
+    - cron: '57 19 * * *'  # 04:57 JST
+    - cron: '12 20 * * *'  # 05:12 JST 予備
 
 permissions:
   contents: read
@@ -29,26 +28,27 @@ jobs:
     outputs:
       skip: ${{ steps.guard.outputs.skip }}
     steps:
-      # 予備の schedule と Routine の起動が重なっても、二重に配信しない。
-      # 手動実行（source=manual）は確認せず必ず配信する。
-      - name: 直近6時間に配信済みか確認
+      - name: 日本時間の当日分が配信済みか確認
         id: guard
         if: github.event_name == 'schedule' || inputs.source == 'routine'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          since=$(date -u -d '6 hours ago' +%Y-%m-%dT%H:%M:%SZ)
-          # 確認自体に失敗したときは配信を止めず、配信する側に倒す（二重配信の方が配信なしより害が小さい）
-          if ! count=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/daily-news.yml/runs" \
-            -f status=success -f created=">=$since" --jq '.total_count'); then
-            echo "::warning::配信済みかどうかを確認できなかったため、配信します"
-            count=0
-          fi
-          echo "直近6時間の成功した配信: ${count}件"
-          if [ "$count" -gt 0 ]; then
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-            echo "当日分は配信済みのため、今回は何もしません。"
-          fi
+          set -euo pipefail
+          today=$(TZ=Asia/Tokyo date +%F)
+          midnight=$(TZ=Asia/Tokyo date -d "$today 00:00:00" +%s)
+          since=$(date -u -d "@$((midnight - 3600))" +%Y-%m-%dT%H:%M:%SZ)
+          runs=$(gh api --paginate -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/daily-news.yml/runs" -f status=completed -f branch="$GITHUB_REF_NAME" -f created=">=$since" -F per_page=100 --jq '.workflow_runs[].id')
+          for run in $runs; do
+            timestamps=$(gh api --paginate -X GET "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" -f filter=all -F per_page=100 --jq '.jobs[].steps[] | select(.name == "Run npm start" and .conclusion == "success") | .completed_at // empty')
+            for timestamp in $timestamps; do
+              if [ "$(TZ=Asia/Tokyo date -d "$timestamp" +%F)" = "$today" ]; then
+                echo "skip=true" >> "$GITHUB_OUTPUT"
+                echo "当日分はLINEへの送信処理が成功済みのためスキップします。"
+                exit 0
+              fi
+            done
+          done
 
       - uses: actions/checkout@v4
         if: steps.guard.outputs.skip != 'true'
