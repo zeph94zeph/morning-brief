@@ -1,7 +1,7 @@
 name: Morning Brief
 
 # GitHub Actions のみで実行。時刻は UTC（日本時間は +9 時間）。
-# 03:00 JST に起動し、未配信なら 04:00 JST を予備とする。
+# 03:07 JST に起動し、未配信なら 04:13 JST を予備とする。
 on:
   workflow_dispatch:   # 手動実行ボタン
     inputs:
@@ -10,8 +10,8 @@ on:
         required: false
         default: manual
   schedule:
-    - cron: '0 18 * * *'  # 03:00 JST
-    - cron: '0 19 * * *'  # 04:00 JST 予備
+    - cron: '7 18 * * *'  # 03:07 JST
+    - cron: '13 19 * * *'  # 04:13 JST 予備
 
 permissions:
   contents: read
