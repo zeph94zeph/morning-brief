@@ -1,17 +1,23 @@
 name: Morning Brief
 
-# GitHub Actions のみで実行。時刻は UTC（日本時間は +9 時間）。
-# 03:07 JST に起動し、未配信なら 04:13 JST を予備とする。
+# 配信は毎朝 05:30 JST までに届ける。
+# 主役：外部の時刻サービス（cron-job.org）が 05:22 JST にこのワークフローを
+#   workflow_dispatch（source=routine）で起動する。手動起動は数秒で始まり、
+#   3〜7分で LINE に届く。設定手順は docs/schedule.md。
+# 予備：GitHub の schedule。実測で 2〜15時間遅れる（2026-12 は 16〜18時台に届いた）ため
+#   時刻どおりには使えない。主役が動かなかった日のためだけに残す。
+#   05:30 より前に届いて主役の起動が空振りしないよう、予備の時刻は 05:30 より後にする。
+# どちらの起動でも、日本時間の当日分が配信済みなら何もしない（二重配信しない）。
 on:
-  workflow_dispatch:   # 手動実行ボタン
+  workflow_dispatch:   # 手動実行ボタン / cron-job.org からの起動
     inputs:
       source:
         description: '起動元。routine は日本時間の当日分が配信済みなら止める。manual は明示的な再配信用。'
         required: false
         default: manual
   schedule:
-    - cron: '7 18 * * *'  # 03:07 JST
-    - cron: '13 19 * * *'  # 04:13 JST 予備
+    - cron: '47 20 * * *'  # 予備 05:47 JST（実際は数時間遅れる）
+    - cron: '17 21 * * *'  # 予備 06:17 JST（実際は数時間遅れる）
 
 permissions:
   contents: read

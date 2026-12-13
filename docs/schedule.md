@@ -1,0 +1,72 @@
+# 毎朝 05:30 に届けるための起動設定
+
+## しくみ
+
+```
+cron-job.org（05:22 JST）
+  └─ GitHub API で daily-news.yml を起動（source=routine）
+       └─ GitHub Actions：記事集め → 分析 → LINE 配信（3〜7分）→ 05:30 までに届く
+
+GitHub の schedule（05:47 / 06:17 JST 指定。実際は数時間遅れる）
+  └─ 予備。当日分が配信済みなら何もしない
+```
+
+GitHub の `schedule` は時刻どおりに動きません。2026-12 の実測では 03:07 JST 指定のものが
+16〜18時台に始まりました（GitHub は混雑時に schedule を遅らせたり飛ばしたりする）。
+そのため、時刻どおりに動く外部サービスから「手動実行」を呼ぶ形にしています。
+手動実行（workflow_dispatch）は数秒で始まります。
+
+## 設定手順（一度だけ・約10分）
+
+### 1. GitHub で起動専用の鍵（トークン）を作る
+
+1. GitHub 右上のアイコン → **Settings** → 左下 **Developer settings**
+   → **Personal access tokens** → **Fine-grained tokens** → **Generate new token**
+2. 入力する内容
+   - Token name: `morning-brief-cron`
+   - Expiration: 長め（最長 1 年。切れる日をカレンダーに入れておく）
+   - Repository access: **Only select repositories** → `zeph94zeph/morning-brief` だけ
+   - Permissions → Repository permissions → **Actions: Read and write**（ほかは触らない）
+3. **Generate token** を押し、表示された `github_pat_...` をコピーする（この画面でしか見られない）
+
+この鍵でできるのは、このリポジトリのワークフローを起動・閲覧することだけです。
+コードの書き換えやシークレットの読み出しはできません。
+
+### 2. cron-job.org で毎朝の起動を作る
+
+1. https://cron-job.org で無料アカウントを作り、ログイン
+2. **CREATE CRONJOB**
+   - Title: `Morning Brief`
+   - URL: `https://api.github.com/repos/zeph94zeph/morning-brief/actions/workflows/daily-news.yml/dispatches`
+   - Execution schedule: **Custom** → 毎日 `5` 時 `22` 分
+   - Time zone: **Asia/Tokyo**（既定が UTC のことがあるので必ず確認）
+3. **ADVANCED** タブ
+   - Request method: **POST**
+   - Headers（4つ）
+     - `Authorization`: `Bearer github_pat_...`（手順1でコピーした鍵）
+     - `Accept`: `application/vnd.github+json`
+     - `X-GitHub-Api-Version`: `2022-11-28`
+     - `Content-Type`: `application/json`
+   - Request body:
+     ```json
+     {"ref":"main","inputs":{"source":"routine"}}
+     ```
+4. Notifications で「実行に失敗したとき」のメール通知をオンにする
+5. 保存したら **TEST RUN** を押す
+   - 結果が **204**（または 200）なら成功。GitHub の Actions タブに `workflow_dispatch` の実行が出る
+   - その日がすでに配信済みなら、実行は「当日分は配信済み」でスキップされ LINE には送られない（テストしても二重配信にならない）
+   - 401 → 鍵が違う／期限切れ。403 → 鍵の権限に Actions: Read and write が無い。404 → URL の綴りか、鍵の対象リポジトリが違う
+
+## 時刻を変えたいとき
+
+cron-job.org の時刻だけを変えます（例：06:00 に届けたい → 05:52 に起動）。
+実行は 3〜7分かかるので、届けたい時刻の 8分前に起動すると間に合います。
+`daily-news.yml` の予備の schedule は、届けたい時刻より後にしておきます
+（前にすると、予備が早く動いた日に早い時刻に届き、主役の起動は「配信済み」で空振りします）。
+
+## 届かなかった日の確認
+
+1. GitHub の Actions タブで、その日の朝 05:22 ごろに `workflow_dispatch` の実行があるか
+   - 無い → cron-job.org の実行履歴を見る（401/403 なら鍵の期限切れや権限）
+   - ある → その実行のログで失敗した段を見る（`docs/troubleshooting.md`）
+2. 予備の schedule が昼〜夕方に届けているはず。急ぐときは Actions タブの **Run workflow** で手動実行する（source は `manual` のままでよい）
