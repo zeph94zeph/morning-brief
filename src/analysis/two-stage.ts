@@ -12,13 +12,13 @@ import type { RawTweet } from "../types.js";
 import { UserFacingError } from "../utils/errors.js";
 import { cleanText } from "../utils/post-optimizer.js";
 
-/** 同じ出来事が2つのカテゴリに入ったときに残す順（prompts.ts のカテゴリ定義の優先順位と同じ） */
+/** 同じ記事が2つのカテゴリに入ったときに残す順（prompts.ts の SELECT_PROMPT のカテゴリの並びと同じ） */
 const CATEGORIES = [
+  "entertainment_news",
+  "sports_news",
   "ai_news",
   "world_news",
   "political_economic_news",
-  "entertainment_news",
-  "sports_news",
 ] as const;
 type Category = (typeof CATEGORIES)[number];
 
@@ -49,8 +49,6 @@ const DraftSchema = z.object({
       story_id: z.string(),
       title: z.string(),
       details: z.array(z.string()),
-      /** 別の出来事を扱っていて使わなかった記事（story の articles の n）。出典から外す */
-      unrelated: z.array(z.number()).default([]),
     }),
   ),
   tool_recommendations: z.array(
@@ -291,7 +289,7 @@ function writeMaterial(
       story_id: s.id,
       category: s.category,
       headline: s.headline,
-      articles: s.articles.map((a, i) => ({ n: i + 1, ...withBody(a) })),
+      articles: s.articles.map(withBody),
     })),
     tool_articles: selection.toolArticles.map((a) => ({ id: a.id, ...withBody(a) })),
   };
@@ -318,12 +316,9 @@ export function assemble(
 
   for (const story of selection.stories) {
     const item = written.get(story.id);
-    // 書き手が「別の出来事だった」と答えた記事は出典にしない。全部がそう答えられたら選んだ記事をそのまま使う
-    const related = story.articles.filter((_, i) => !item?.unrelated.includes(i + 1));
-    const cited = (related.length > 0 ? related : story.articles).slice(
-      0,
-      settings.analysis.sourcesPerItem,
-    );
+    // 出典は選ぶ段階でまとめた記事から付ける（媒体の違うものが先に並んでいる）。
+    // 書き手に「どの記事を使ったか」を答えさせる方式は、同じ出来事の2社目まで外す回があり不安定だったのでやめた
+    const cited = story.articles.slice(0, settings.analysis.sourcesPerItem);
     analysis[story.category].push({
       // 書き漏らしたニュースは、選んだときの見出しだけで載せる（件数を減らさない）
       title: item?.title || story.headline,

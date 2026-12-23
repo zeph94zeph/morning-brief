@@ -107,16 +107,20 @@ describe("buildSelection", () => {
     expect(stories[0]!.outlets).toBe(2);
   });
 
-  it("同じ記事を2つのカテゴリで使わない（先に決まるのは AI → 世界 → 日本 の順）", () => {
+  it("同じ記事を2つのカテゴリで使わない（先に決まるのは エンタメ → スポーツ → AI → 世界 → 日本 の順）", () => {
     const { stories } = buildSelection(
       {
         ...emptySelection,
         political_economic_news: [{ headline: "日本側", article_ids: [3] }],
-        world_news: [{ headline: "世界側", article_ids: [3] }],
+        world_news: [{ headline: "世界側", article_ids: [3, 4] }],
+        entertainment_news: [{ headline: "エンタメ側", article_ids: [4] }],
       },
       articles,
     );
-    expect(stories.map((s) => s.category)).toEqual(["world_news"]);
+    expect(stories.map((s) => [s.category, s.articles.map((a) => a.id)])).toEqual([
+      ["entertainment_news", [4]],
+      ["world_news", [3]],
+    ]);
   });
 
   it("1カテゴリ3件まで", () => {
@@ -204,7 +208,7 @@ describe("assemble", () => {
     const analysis = assemble(
       selection,
       {
-        items: [{ story_id: "world_news-1", title: "題", details: ["詳細1", "詳細2"], unrelated: [] }],
+        items: [{ story_id: "world_news-1", title: "題", details: ["詳細1", "詳細2"] }],
         tool_recommendations: [],
       },
       settings,
@@ -217,34 +221,7 @@ describe("assemble", () => {
     });
   });
 
-  it("書き手が「別の出来事だった」と答えた記事は出典から外す", () => {
-    const analysis = assemble(
-      selection,
-      {
-        // 記事の並びは [1(NHK), 2(時事), 3(NHK)]。2本目は使わなかった
-        items: [{ story_id: "world_news-1", title: "題", details: ["詳細"], unrelated: [2, 99] }],
-        tool_recommendations: [],
-      },
-      settings,
-    );
-    expect(analysis.world_news[0]!.sources).toEqual([
-      "https://example.com/a/1",
-      "https://example.com/a/3",
-    ]);
-    expect(analysis.world_news[0]!.source_names).toEqual(["NHK"]);
-  });
 
-  it("全部の記事が「別の出来事」と答えられたら、選んだ記事をそのまま出典にする", () => {
-    const analysis = assemble(
-      selection,
-      {
-        items: [{ story_id: "world_news-1", title: "題", details: [], unrelated: [1, 2, 3] }],
-        tool_recommendations: [],
-      },
-      settings,
-    );
-    expect(analysis.world_news[0]!.sources).toHaveLength(2);
-  });
 
   it("モデルが書き漏らしたニュースは、選んだときの見出しで載せる", () => {
     const analysis = assemble(selection, { items: [], tool_recommendations: [] }, settings);
@@ -300,7 +277,7 @@ describe("analyzeInTwoStages", () => {
       )
       .mockResolvedValueOnce(
         reply({
-          items: [{ story_id: "world_news-1", title: "書いた題", details: ["書いた詳細"], unrelated: [] }],
+          items: [{ story_id: "world_news-1", title: "書いた題", details: ["書いた詳細"] }],
           tool_recommendations: [],
         }),
       );
