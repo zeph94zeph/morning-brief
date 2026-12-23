@@ -49,8 +49,8 @@ const DraftSchema = z.object({
       story_id: z.string(),
       title: z.string(),
       details: z.array(z.string()),
-      /** 根拠にした記事（story の articles の n）。別の出来事が混ざっていた記事を出典から外すため */
-      used: z.array(z.number()).default([]),
+      /** 別の出来事を扱っていて使わなかった記事（story の articles の n）。出典から外す */
+      unrelated: z.array(z.number()).default([]),
     }),
   ),
   tool_recommendations: z.array(
@@ -312,9 +312,9 @@ export function assemble(
 
   for (const story of selection.stories) {
     const item = written.get(story.id);
-    // 書き手が「根拠にした」と答えた記事だけを出典にする。答えが無い・番号が合わないときは選んだ記事をそのまま使う
-    const usedArticles = story.articles.filter((_, i) => item?.used.includes(i + 1));
-    const cited = (usedArticles.length > 0 ? usedArticles : story.articles).slice(
+    // 書き手が「別の出来事だった」と答えた記事は出典にしない。全部がそう答えられたら選んだ記事をそのまま使う
+    const related = story.articles.filter((_, i) => !item?.unrelated.includes(i + 1));
+    const cited = (related.length > 0 ? related : story.articles).slice(
       0,
       settings.analysis.sourcesPerItem,
     );
