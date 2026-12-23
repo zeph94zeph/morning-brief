@@ -24,13 +24,15 @@ GitHub の `schedule` は時刻どおりに動きません。2026-12 の実測�
    → **Personal access tokens** → **Fine-grained tokens** → **Generate new token**
 2. 入力する内容
    - Token name: `morning-brief-cron`
-   - Expiration: 長め（最長 1 年。切れる日をカレンダーに入れておく）
+   - Expiration: **No expiration**（期限なし）。期限を付けると、切れた日から定時の起動が止まり、作り直しが要る
    - Repository access: **Only select repositories** → `zeph94zeph/morning-brief` だけ
    - Permissions → Repository permissions → **Actions: Read and write**（ほかは触らない）
 3. **Generate token** を押し、表示された `github_pat_...` をコピーする（この画面でしか見られない）
 
 この鍵でできるのは、このリポジトリのワークフローを起動・閲覧することだけです。
 コードの書き換えやシークレットの読み出しはできません。
+できることが狭いので、期限なしにしています（GitHub は一般には期限を付けることを勧めています）。
+期限なしでも、1年間まったく使われないと GitHub が自動で無効にしますが、毎朝使うので当てはまりません。
 
 ### 2. cron-job.org で毎朝の起動を作る
 
@@ -78,12 +80,13 @@ cron-job.org の時刻だけを変えます（例：06:00 に届けたい → 05
 LINE の鍵（`LINE_CHANNEL_ACCESS_TOKEN`）そのものが無効なときは、この知らせも送れません。
 その場合は cron-job.org や GitHub からのメールで気づくことになります。
 
-### 鍵を作り直す（期限が切れたとき）
+### 鍵を作り直す（期限が切れたとき・期限なしに変えたいとき）
 
-起動用の鍵は最長 1 年で切れます。切れる約1週間前に GitHub からメールが届きます。
-切れると、上の「定時の起動がなかった」が毎日届くようになります。
+鍵を期限つきで作っていた場合、期限が来ると定時の起動が止まり、上の「定時の起動がなかった」が毎日届くようになります
+（切れる約1週間前に GitHub からメールも届きます）。鍵の更新は GitHub にログインした本人にしかできず、自動ではできません。
+期限なし（No expiration）で作り直せば、以後この作業は要りません。
 
-1. 「設定手順 1」と同じ手順で新しい鍵を作る（古い鍵は GitHub の同じ画面で **Regenerate token** を押してもよい）
+1. 「設定手順 1」と同じ手順で新しい鍵を作る（古い鍵は GitHub の同じ画面で **Regenerate token** を押してもよい。Expiration は **No expiration** を選ぶ）
 2. cron-job.org のジョブを開き、Headers の `Authorization` を `Bearer 新しい鍵` に書き換えて保存する
 3. **TEST RUN** で 204 が返ることを確かめる
 
