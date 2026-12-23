@@ -204,7 +204,7 @@ describe("assemble", () => {
     const analysis = assemble(
       selection,
       {
-        items: [{ story_id: "world_news-1", title: "題", details: ["詳細1", "詳細2"] }],
+        items: [{ story_id: "world_news-1", title: "題", details: ["詳細1", "詳細2"], used: [] }],
         tool_recommendations: [],
       },
       settings,
@@ -215,6 +215,23 @@ describe("assemble", () => {
       sources: ["https://example.com/a/1", "https://example.com/a/2"],
       source_names: ["NHK", "時事通信"],
     });
+  });
+
+  it("書き手が根拠にした記事だけを出典にする（別の出来事が混ざっていた記事を外す）", () => {
+    const analysis = assemble(
+      selection,
+      {
+        // 記事の並びは [1(NHK), 2(時事), 3(NHK)]。2本目は使わなかった
+        items: [{ story_id: "world_news-1", title: "題", details: ["詳細"], used: [1, 3, 99] }],
+        tool_recommendations: [],
+      },
+      settings,
+    );
+    expect(analysis.world_news[0]!.sources).toEqual([
+      "https://example.com/a/1",
+      "https://example.com/a/3",
+    ]);
+    expect(analysis.world_news[0]!.source_names).toEqual(["NHK"]);
   });
 
   it("モデルが書き漏らしたニュースは、選んだときの見出しで載せる", () => {
@@ -241,6 +258,21 @@ describe("assemble", () => {
       { tool: "B", verdict: "推奨", reason: "理由", category: "watched", sources: ["https://example.com/a/5"] },
     ]);
   });
+
+  it("根拠の記事を示せないAIツールの項目は載せない", () => {
+    const analysis = assemble(
+      selection,
+      {
+        items: [],
+        tool_recommendations: [
+          { tool: "X", verdict: "注視", reason: "関連する報道なし", article_ids: [], category: "watched" },
+          { tool: "Y", verdict: "注視", reason: "存在しない記事", article_ids: [999], category: "watched" },
+        ],
+      },
+      settings,
+    );
+    expect(analysis.tool_recommendations).toEqual([]);
+  });
 });
 
 describe("analyzeInTwoStages", () => {
@@ -256,7 +288,7 @@ describe("analyzeInTwoStages", () => {
       )
       .mockResolvedValueOnce(
         reply({
-          items: [{ story_id: "world_news-1", title: "書いた題", details: ["書いた詳細"] }],
+          items: [{ story_id: "world_news-1", title: "書いた題", details: ["書いた詳細"], used: [1, 2] }],
           tool_recommendations: [],
         }),
       );

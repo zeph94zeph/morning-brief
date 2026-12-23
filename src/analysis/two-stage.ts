@@ -49,6 +49,8 @@ const DraftSchema = z.object({
       story_id: z.string(),
       title: z.string(),
       details: z.array(z.string()),
+      /** 根拠にした記事（story の articles の n）。別の出来事が混ざっていた記事を出典から外すため */
+      used: z.array(z.number()).default([]),
     }),
   ),
   tool_recommendations: z.array(
@@ -283,7 +285,7 @@ function writeMaterial(
       story_id: s.id,
       category: s.category,
       headline: s.headline,
-      articles: s.articles.map(withBody),
+      articles: s.articles.map((a, i) => ({ n: i + 1, ...withBody(a) })),
     })),
     tool_articles: selection.toolArticles.map((a) => ({ id: a.id, ...withBody(a) })),
   };
@@ -310,7 +312,12 @@ export function assemble(
 
   for (const story of selection.stories) {
     const item = written.get(story.id);
-    const cited = story.articles.slice(0, settings.analysis.sourcesPerItem);
+    // 書き手が「根拠にした」と答えた記事だけを出典にする。答えが無い・番号が合わないときは選んだ記事をそのまま使う
+    const usedArticles = story.articles.filter((_, i) => item?.used.includes(i + 1));
+    const cited = (usedArticles.length > 0 ? usedArticles : story.articles).slice(
+      0,
+      settings.analysis.sourcesPerItem,
+    );
     analysis[story.category].push({
       // 書き漏らしたニュースは、選んだときの見出しだけで載せる（件数を減らさない）
       title: item?.title || story.headline,
@@ -322,11 +329,13 @@ export function assemble(
 
   const toolUrls = new Map(selection.toolArticles.map((a) => [a.id, a.url]));
   analysis.tool_recommendations = draft.tool_recommendations
-    .slice(0, settings.toolAdvisor.maxRecommendations)
     .map(({ article_ids, ...rest }) => ({
       ...rest,
       sources: article_ids.flatMap((id) => toolUrls.get(id) ?? []),
-    }));
+    }))
+    // 根拠の記事を示せない項目は載せない（「関連する報道なし」のような埋め草を防ぐ）
+    .filter((r) => r.sources.length > 0)
+    .slice(0, settings.toolAdvisor.maxRecommendations);
 
   return analysis;
 }

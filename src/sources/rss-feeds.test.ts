@@ -31,6 +31,15 @@ describe("checkFeed", () => {
     expect(report.head).toBeUndefined();
   });
 
+  it("リンクの &amp; を & に戻す（戻さないと別の URL になる）", async () => {
+    stubBody(
+      `<rss><channel><item><title>t</title><link>https://example.com/a?k=1&amp;g=pol&amp;m=rss</link>` +
+        `<pubDate>Mon, 26 Oct 2026 09:00:00 +0900</pubDate></item></channel></rss>`,
+    );
+    const { items } = await checkFeed(feed, cutoff);
+    expect(items.map((i) => i.url)).toEqual(["https://example.com/a?k=1&g=pol&m=rss"]);
+  });
+
   it("RSS 1.0（RDF）の dc:date を日付として読む", async () => {
     stubBody(
       `<rdf:RDF><item><title>old</title><link>https://example.com/old</link>` +
