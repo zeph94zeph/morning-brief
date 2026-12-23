@@ -29,9 +29,11 @@ export interface Settings {
   };
   urlContent: {
     enabled: boolean;
-    /** 本文を取りに行く URL の上限。Jina の無料枠と Claude の入力コストを守るための安全弁 */
+    /** 分析の前に本文を取っておく URL の上限（Claude と、以前の方式の Gemini 用）。Jina の無料枠と入力コストを守るための安全弁 */
     maxUrls: number;
-    /** 2段階分析（analysis.twoStage）で、1つのニュースにつき本文を読む記事の数 */
+    /** 2段階分析（analysis.twoStage）で、選んだニュースの本文を取りに行く記事数の上限 */
+    maxSelectedBodies: number;
+    /** 2段階分析で、1つのニュースにつき本文を読む記事の数 */
     bodiesPerStory: number;
     /** 2段階分析で、1記事の本文のうち文章づくりに渡す文字数 */
     maxBodyChars: number;
@@ -127,10 +129,13 @@ export const settings: Settings = {
   },
   urlContent: {
     enabled: true,
-    // 本文を取りに行く記事数の上限。
-    // 2段階分析では「選んだニュース15件 × bodiesPerStory ＋ AIツールの材料6件」が最大なので36件あれば足りる
-    // （analysis.twoStage=false に戻すなら、1件ごとに Gemini Flash で要約するので12件に下げる）
-    maxUrls: 36,
+    // 分析の前に本文を取っておく記事数（以前の方式の Gemini と Claude 用）。ソースごとに新しい順で1件ずつ順番に選ぶ。
+    // 以前の方式の Gemini は1件ごとに Gemini Flash で要約するので、無料枠の回数制限に収まるよう12件にしている
+    // （Claude に戻すなら36件が目安）
+    maxUrls: 12,
+    // 2段階分析で本文を取りに行く記事数の上限。
+    // 「選んだニュース15件 × bodiesPerStory ＋ AIツールの材料6件」が最大なので36件あれば足りる
+    maxSelectedBodies: 36,
     bodiesPerStory: 2,
     maxBodyChars: 4000,
     timeoutMs: 10_000,

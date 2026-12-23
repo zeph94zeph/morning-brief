@@ -19,7 +19,7 @@ export async function fetchArticleBodies(
   const bodies = new Map<string, string>();
   if (!settings.urlContent.enabled) return bodies;
 
-  const targets = [...new Set(urls)].slice(0, settings.urlContent.maxUrls);
+  const targets = [...new Set(urls)].slice(0, settings.urlContent.maxSelectedBodies);
   const jina = { useKey: Boolean(config.JINA_API_KEY), warned: false };
   let direct = 0;
   let viaJina = 0;

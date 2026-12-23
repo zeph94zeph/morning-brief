@@ -30,6 +30,7 @@ const mockSettings: Settings = {
   urlContent: {
     enabled: true,
     maxUrls: 50,
+    maxSelectedBodies: 36,
     bodiesPerStory: 2,
     maxBodyChars: 4000,
     timeoutMs: 5000,

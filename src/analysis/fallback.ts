@@ -4,7 +4,7 @@ import type { EnrichedTweet } from "../types.js";
 const AI_SOURCE_PATTERNS = [
   /ai/i,
   /techcrunch/i,
-  /venturebeat/i,
+  /publickey/i,
   /mit/i,
   /openai/i,
   /google/i,

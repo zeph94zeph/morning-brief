@@ -18,6 +18,7 @@ const settings: Settings = {
   urlContent: {
     enabled: true,
     maxUrls: 36,
+    maxSelectedBodies: 36,
     bodiesPerStory: 2,
     maxBodyChars: 4000,
     timeoutMs: 5000,

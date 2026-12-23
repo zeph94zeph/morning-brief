@@ -14,7 +14,7 @@ const config: Config = {
 };
 const settings: Settings = {
   ...baseSettings,
-  urlContent: { ...baseSettings.urlContent, enabled: true, maxUrls: 10, parallelism: 2 },
+  urlContent: { ...baseSettings.urlContent, enabled: true, maxSelectedBodies: 10, parallelism: 2 },
 };
 
 const longText = "本文です。".repeat(60); // 300文字
@@ -109,14 +109,14 @@ describe("fetchArticleBodies", () => {
     expect(bodies.size).toBe(0);
   });
 
-  it("maxUrls を超えた分は取りに行かない", async () => {
+  it("maxSelectedBodies を超えた分は取りに行かない", async () => {
     const fetchMock = vi.fn((_url: string) => Promise.resolve(html(longText)));
     vi.stubGlobal("fetch", fetchMock);
 
     const urls = Array.from({ length: 5 }, (_, i) => `https://example.com/${i}`);
     const bodies = await fetchArticleBodies(urls, config, {
       ...settings,
-      urlContent: { ...settings.urlContent, maxUrls: 3 },
+      urlContent: { ...settings.urlContent, maxSelectedBodies: 3 },
     });
     expect(bodies.size).toBe(3);
   });
