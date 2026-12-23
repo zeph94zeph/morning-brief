@@ -3,40 +3,59 @@ import type { Analysis } from "../analysis/schema.js";
 import { UserFacingError } from "../utils/errors.js";
 
 const LINE_API_URL = "https://api.line.me/v2/bot/message/broadcast";
+// LINE のテキストメッセージは1通 5000 文字まで。余裕を見て切る
+const MAX_MESSAGE_CHARS = 4900;
 
+/**
+ * analysis を配信文にして LINE に送る。
+ * notice は、配信が遅れた理由などのお知らせ（冒頭の見出しのすぐ下に載せる）。
+ */
 export async function postToLine(
-    analysis: Analysis,
-    config: Config,
-    readerUrl = "",
-  ): Promise<void> {
-    const messages = buildMessages(analysis, readerUrl);
-
-  for (const message of messages) {
-        const res = await fetch(LINE_API_URL, {
-                  method: "POST",
-                  headers: {
-                              "Content-Type": "application/json",
-                              Authorization: `Bearer ${config.LINE_CHANNEL_ACCESS_TOKEN}`,
-                  },
-                  body: JSON.stringify({ messages: [message] }),
-        });
-
-        if (!res.ok) {
-                  const body = await res.text();
-                  throw new UserFacingError(
-                              `LINE への投稿に失敗しました (HTTP ${res.status})。` +
-                                `LINE_CHANNEL_ACCESS_TOKEN を確認してください。`,
-                    { cause: body },
-                            );
-        }
-  }
-
+  analysis: Analysis,
+  config: Config,
+  readerUrl = "",
+  notice = "",
+): Promise<void> {
+  await broadcast(buildMessages(analysis, readerUrl, notice), config.LINE_CHANNEL_ACCESS_TOKEN);
   console.info("LINE broadcast 完了");
 }
 
+/** 短い文面をそのまま LINE に送る（失敗の知らせなど） */
+export async function broadcastText(text: string, token: string): Promise<void> {
+  await broadcast(
+    splitText(text, MAX_MESSAGE_CHARS).map((chunk) => ({ type: "text", text: chunk })),
+    token,
+  );
+}
+
+async function broadcast(
+  messages: Array<{ type: string; text: string }>,
+  token: string,
+): Promise<void> {
+  for (const message of messages) {
+    const res = await fetch(LINE_API_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ messages: [message] }),
+    });
+
+    if (!res.ok) {
+      const body = await res.text();
+      throw new UserFacingError(
+        `LINE への投稿に失敗しました (HTTP ${res.status})。` +
+          `LINE_CHANNEL_ACCESS_TOKEN を確認してください。`,
+        { cause: body },
+      );
+    }
+  }
+}
+
 /** LINE に送る文章そのもの（試運転でログに出すため） */
-export function buildLineText(analysis: Analysis, readerUrl = ""): string {
-  return buildMessages(analysis, readerUrl)
+export function buildLineText(analysis: Analysis, readerUrl = "", notice = ""): string {
+  return buildMessages(analysis, readerUrl, notice)
     .map((m) => m.text)
     .join("\n");
 }
@@ -48,6 +67,7 @@ function stripUrls(text: string): string {
 function buildMessages(
   analysis: Analysis,
   readerUrl: string,
+  notice = "",
 ): Array<{ type: string; text: string }> {
   const today = new Date().toLocaleDateString("ja-JP", {
     year: "numeric", month: "long", day: "numeric", weekday: "short",
@@ -56,6 +76,7 @@ function buildMessages(
 
   const lines: string[] = [];
   lines.push(`本日のモーニングブリーフ。${today}。`);
+  if (notice) lines.push(notice);
   if (readerUrl) lines.push(`▶ 読み上げ：${readerUrl}`);
 
   const sections: Array<{ title: string; items: Analysis["political_economic_news"] }> = [
@@ -116,7 +137,7 @@ function buildMessages(
   }
 
   const fullText = lines.join("\n");
-  const chunks = splitText(fullText, 4900);
+  const chunks = splitText(fullText, MAX_MESSAGE_CHARS);
 
   return chunks.map(chunk => ({ type: "text", text: chunk }));
 }

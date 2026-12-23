@@ -15,9 +15,15 @@ vi.mock("@google/genai", () => ({
 }));
 vi.mock("../sources/article-body.js", () => ({ fetchArticleBodies: mockFetchBodies }));
 
-const { analyzeInTwoStages, assemble, bodyUrls, buildSelection, numberArticles } = await import(
-  "./two-stage.js"
-);
+const {
+  analyzeInTwoStages,
+  assemble,
+  bodyUrls,
+  buildSelection,
+  excludeDelivered,
+  numberArticles,
+  previousBriefRule,
+} = await import("./two-stage.js");
 
 const config: Config = {
   JINA_API_KEY: "test",
@@ -87,6 +93,87 @@ describe("numberArticles", () => {
     // outlet を指定していないフィードは name がそのまま媒体名
     expect(articles[1]).toMatchObject({ id: 2, outlet: "時事通信" });
     expect(articles[0]!.text).toBe("記事1の見出し 記事1の冒頭");
+  });
+});
+
+describe("前回の配信と重ならないようにする", () => {
+  const previous = {
+    generatedAt: "2026-12-22T20:27:00.000Z",
+    items: [
+      { title: "前回の話題A", detail: "前回の詳細A" },
+      { title: "前回の話題B", detail: "" },
+    ],
+    // 記事3は前回出典にした（&amp; が残っていた頃の形でも同じ記事とみなす）
+    urls: new Set(["https://example.com/a/3"]),
+  };
+
+  it("前回出典にした記事を候補から外す", () => {
+    expect(excludeDelivered(articles, previous).map((a) => a.id)).toEqual([1, 2, 4, 5, 6, 7, 8]);
+    expect(excludeDelivered(articles, undefined)).toHaveLength(8);
+  });
+
+  it("前回のニュースを、選ぶ段階の決まりとして並べる", () => {
+    const rule = previousBriefRule(previous);
+    expect(rule).toContain("同じ出来事は選ばない");
+    expect(rule).toContain("続報として選んでよい");
+    expect(rule).toContain("  ・前回の話題A（前回の詳細A）\n  ・前回の話題B\n");
+  });
+
+  it("前回の配信が無ければ、決まりを足さない", () => {
+    expect(previousBriefRule(undefined)).toBe("");
+    expect(previousBriefRule({ ...previous, items: [] })).toBe("");
+  });
+
+  it("選ぶ段階に、前回のニュースを渡し、前回の記事は渡さない", async () => {
+    mockGenerateContent
+      .mockResolvedValueOnce({
+        text: JSON.stringify({
+          ...emptySelection,
+          // モデルが外したはずの記事3を返しても、候補に無いので使わない
+          world_news: [{ headline: "選んだ", article_ids: [3, 2] }],
+        }),
+      })
+      .mockResolvedValueOnce({ text: JSON.stringify({ items: [], tool_recommendations: [] }) });
+    mockFetchBodies.mockResolvedValue(new Map());
+
+    const analysis = await analyzeInTwoStages(tweets, config, settings, previous);
+
+    const selectPrompt = mockGenerateContent.mock.calls[0]![0].contents as string;
+    expect(selectPrompt).toContain("・前回の話題A（前回の詳細A）");
+    expect(selectPrompt).not.toContain("記事3の見出し");
+    expect(selectPrompt).not.toContain("{previous_brief}");
+    expect(analysis.world_news[0]!.sources).toEqual(["https://example.com/a/2"]);
+  });
+
+  it("前回の配信が無いときは、プロンプトに置き場所の印を残さない", async () => {
+    mockGenerateContent
+      .mockResolvedValueOnce({
+        text: JSON.stringify({ ...emptySelection, world_news: [{ headline: "選んだ", article_ids: [3] }] }),
+      })
+      .mockResolvedValueOnce({ text: JSON.stringify({ items: [], tool_recommendations: [] }) });
+    mockFetchBodies.mockResolvedValue(new Map());
+
+    await analyzeInTwoStages(tweets, config, settings);
+
+    for (const call of mockGenerateContent.mock.calls) {
+      expect(call[0].contents).not.toMatch(/\{[a-z_]+\}\n/);
+    }
+    expect(mockGenerateContent.mock.calls[0]![0].contents).not.toContain("前回配信したニュース");
+  });
+
+  it("記事の文中の「$&」などが、プロンプトに入れるときに化けない", async () => {
+    mockGenerateContent
+      .mockResolvedValueOnce({
+        text: JSON.stringify({ ...emptySelection, world_news: [{ headline: "選んだ", article_ids: [1] }] }),
+      })
+      .mockResolvedValueOnce({ text: JSON.stringify({ items: [], tool_recommendations: [] }) });
+    mockFetchBodies.mockResolvedValue(new Map());
+    const odd = [{ ...tweets[0]!, text: "A$$AP and $& and $' cost $1" }];
+
+    await analyzeInTwoStages(odd, config, settings);
+
+    expect(mockGenerateContent.mock.calls[0]![0].contents).toContain("A$$AP and $& and $' cost $1");
+    expect(mockGenerateContent.mock.calls[1]![0].contents).toContain("A$$AP and $& and $' cost $1");
   });
 });
 

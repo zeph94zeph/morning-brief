@@ -6,6 +6,7 @@ import { SELECT_PROMPT, WRITE_PROMPT } from "./prompts.js";
 import { buildToolAdvisorContext, retryOnTransient } from "./analyze.js";
 import { detailRule } from "./claude-analyze.js";
 import { fetchArticleBodies } from "../sources/article-body.js";
+import { normalizeUrl, type PreviousBrief } from "../sources/previous-brief.js";
 import type { Config } from "../config.js";
 import type { Settings } from "../settings.js";
 import type { RawTweet } from "../types.js";
@@ -98,27 +99,37 @@ export interface Selection {
  *   3. 書く: 本文を材料に、配信用の文章を書く
  * 先に本文を読む記事を決めていた以前の方式では、選ばれたニュースの本文をほとんど読めていなかった
  * （約300件中 4〜11件。2026-12 実測）。
+ * previous（前回の配信）を渡すと、前回出典にした記事を候補から外し、同じ話題は続報だけを選ばせる。
  */
 export async function analyzeInTwoStages(
   tweets: RawTweet[],
   config: Config,
   settings: Settings,
+  previous?: PreviousBrief,
 ): Promise<Analysis> {
   const ai = new GoogleGenAI({ apiKey: config.GEMINI_API_KEY });
-  const articles = numberArticles(tweets, settings);
+  const numbered = numberArticles(tweets, settings);
+  const articles = excludeDelivered(numbered, previous);
+  if (previous) {
+    console.info(
+      `→ 前回の配信（${previous.generatedAt}）の ${previous.items.length}件 と重ならないように選びます` +
+        `（前回出典にした記事 ${numbered.length - articles.length}件 は候補から外しました）`,
+    );
+  }
   const toolAdvisorContext = buildToolAdvisorContext(settings.toolAdvisor);
 
   console.info(`[3a/4] 記事 ${articles.length}件 の見出しから、配信するニュースを選んでいます...`);
   const selectionText = await generateJson(
     ai,
-    SELECT_PROMPT.replace("{tool_advisor_context}", toolAdvisorContext).replace(
-      "{json_data}",
-      JSON.stringify(
+    fill(SELECT_PROMPT, {
+      tool_advisor_context: toolAdvisorContext,
+      previous_brief: previousBriefRule(previous),
+      json_data: JSON.stringify(
         articles.map(({ id, outlet, pick, text }) => ({ id, outlet, pick, text })),
         null,
         1,
       ),
-    ),
+    }),
     selectionResponseSchema,
     settings,
     // 選ぶ段階は予備モデルだと質が落ちるので、本命を長めに待つ
@@ -143,13 +154,23 @@ export async function analyzeInTwoStages(
   console.info("[3c/4] 本文を読んで配信文を書いています...");
   const draftText = await generateJson(
     ai,
-    WRITE_PROMPT.replace("{detail_rule}", detailRule(settings))
-      .replace("{tool_advisor_context}", toolAdvisorContext)
-      .replace("{json_data}", JSON.stringify(writeMaterial(selection, bodies, settings), null, 1)),
+    fill(WRITE_PROMPT, {
+      detail_rule: detailRule(settings),
+      tool_advisor_context: toolAdvisorContext,
+      json_data: JSON.stringify(writeMaterial(selection, bodies, settings), null, 1),
+    }),
     draftResponseSchema,
     settings,
   );
   return assemble(selection, parseJson(DraftSchema, draftText), settings);
+}
+
+/**
+ * プロンプトの {名前} を値で埋める。
+ * 値に「$&」などが含まれていても、そのまま入るようにする（String.replace に文字列で渡すと特別扱いされる）。
+ */
+function fill(template: string, values: Record<string, string>): string {
+  return template.replace(/\{(\w+)\}/g, (placeholder, name: string) => values[name] ?? placeholder);
 }
 
 async function generateJson(
@@ -189,6 +210,26 @@ function parseJson<T extends z.ZodTypeAny>(schema: T, text: string): z.infer<T> 
   } catch (cause) {
     throw new UserFacingError("Geminiの応答をパースできませんでした。", { cause });
   }
+}
+
+/** 前回の配信で出典にした記事を、候補から外す */
+export function excludeDelivered(articles: Article[], previous?: PreviousBrief): Article[] {
+  if (!previous) return articles;
+  return articles.filter((a) => !previous.urls.has(normalizeUrl(a.url)));
+}
+
+/** 選ぶ段階のプロンプトに入れる「前回配信したニュース」の決まり。前回の配信が無ければ何も足さない */
+export function previousBriefRule(previous?: PreviousBrief): string {
+  if (!previous || previous.items.length === 0) return "";
+  const list = previous.items
+    .map((item) => `  ・${item.title}${item.detail ? `（${item.detail}）` : ""}`)
+    .join("\n");
+  return (
+    "- 下の「前回配信したニュース」と同じ出来事は選ばない。別の媒体の記事や言い換えた見出しでも、同じ出来事なら選ばない\n" +
+    "- ただし、前回の配信より後に新しい展開（正式決定・採決・結果・新しい発表・被害の拡大など）があった場合は、続報として選んでよい。そのとき headline には新しい展開を書く\n" +
+    "- 同じ会見・同じ発表・同じ試合を、別の切り口や追加の細部で伝えているだけの記事は、新しい展開ではない\n" +
+    `前回配信したニュース:\n${list}\n`
+  );
 }
 
 /** 記事に番号と媒体名を付ける */

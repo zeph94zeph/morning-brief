@@ -32,7 +32,32 @@ const baseSchema = z.object({
     .enum(["true", "false", ""])
     .default("false")
     .transform((v) => v === "true"),
+  // 予備の起動で配信するときに、ワークフローが理由を入れる（no_main_run / main_run_failed）。
+  // 知らない値でも配信は止めない（お知らせを載せないだけ）
+  LATE_REASON: z.string().optional(),
 });
+
+// 失敗の知らせ（npm run notify-failure）に要る環境変数
+const notifySchema = z.object({
+  LINE_CHANNEL_ACCESS_TOKEN: z.string().optional(),
+  // どの起動が失敗したか。routine=定時 / backup=予備 / manual=手動
+  FAILED_TRIGGER: z.enum(["routine", "backup", "manual"]).catch("manual"),
+  RUN_URL: z.string().default(""),
+  DRY_RUN: z
+    .enum(["true", "false", ""])
+    .default("false")
+    .transform((v) => v === "true"),
+});
+
+export type NotifyConfig = z.infer<typeof notifySchema>;
+
+export function loadNotifyConfig(): NotifyConfig {
+  const result = notifySchema.safeParse(process.env);
+  if (!result.success) {
+    reportAndExit("環境変数の検証に失敗しました", result.error);
+  }
+  return result.data;
+}
 
 const xSchema = z.object({
   X_CONSUMER_KEY: z.string().min(1),
