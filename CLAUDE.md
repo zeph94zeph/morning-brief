@@ -5,9 +5,11 @@ Claude が記事本文を読みウェブ検索で裏付けを取って分析し�
 分析は Claude だけで行い、失敗した日は記事ベースの簡易版を配信する（Gemini には自動で切り替えない）。
 Gemini は代替案で、`src/settings.ts` の `claude.enabled` を `false` にしたときだけ使う。
 **2026-11-20 に Claude の無料クレジットが切れるため、現在は `claude.enabled=false`（Gemini で運用中）。**
-毎朝 05:22 JST に外部の時刻サービス（cron-job.org）が GitHub Actions（`.github/workflows/daily-news.yml`）を
+毎朝 05:10 JST に外部の時刻サービス（cron-job.org）が GitHub Actions（`.github/workflows/daily-news.yml`）を
 手動実行（`source=routine`）で起動し、05:30 までに届く（設定手順は `docs/schedule.md`）。
-GitHub の schedule は 2〜15時間遅れるため 05:30 より後の時刻で予備として残し、日本時間の当日分が配信済みなら何もしない。
+GitHub の schedule は 2〜18時間遅れるため 05:30 より後の時刻で予備として残し、日本時間の当日分が配信済みなら何もしない
+（日付をまたいで 00:00〜05:29 に始まった予備も何もしない）。
+Gemini が混雑（503）で2回続けて失敗したら、待たずに予備モデル（`analysis.fallbackModel`）に切り替える。
 Claude の定時タスクからの起動は、起動の操作が権限チェックで拒否され 2026-12-01 から動かなくなったのでやめた。
 
 ## プロジェクト構造

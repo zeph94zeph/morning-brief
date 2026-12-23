@@ -149,7 +149,11 @@ async function format(
 
   try {
     return AnalysisSchema.parse(
-      clampCounts(JSON.parse(collectText(msg)), settings.brief.detailsPerItem),
+      clampCounts(
+        JSON.parse(collectText(msg)),
+        settings.brief.detailsPerItem,
+        settings.toolAdvisor.maxRecommendations,
+      ),
     );
   } catch (cause) {
     throw new UserFacingError(
@@ -164,7 +168,8 @@ export function detailRule(settings: Settings): string {
   const { detailsPerItem, charsPerDetail } = settings.brief;
   return (
     `details は最大${detailsPerItem}項目、各項目${charsPerDetail}文字程度。` +
-    "背景や経緯は削り、何が起きたか・なぜ重要かだけを書く"
+    "title の言い直しは書かない。title に無い情報（具体的な数字・理由・誰にどんな影響があるか・今後の予定）だけを書く。" +
+    "悪い例: title「GDPが初めて700兆円を突破する見通し」に対し details「GDPが初めて700兆円を突破する見通しとなった」"
   );
 }
 
@@ -215,7 +220,7 @@ function findBodies(tweet: RawTweet, urlContents: Map<string, string>): string[]
  * 構造化出力では件数の上限を指定できないため、多すぎた分はここで切る。
  * 1件多いだけで Gemini に落ちるのはもったいない。
  */
-function clampCounts(raw: unknown, maxDetails: number): unknown {
+function clampCounts(raw: unknown, maxDetails: number, maxTools: number): unknown {
   const data = raw as Record<string, unknown>;
   for (const key of ["political_economic_news", "world_news", "ai_news", "entertainment_news", "sports_news"]) {
     const items = data[key];
@@ -224,6 +229,9 @@ function clampCounts(raw: unknown, maxDetails: number): unknown {
       ...item,
       details: Array.isArray(item.details) ? item.details.slice(0, maxDetails) : item.details,
     }));
+  }
+  if (Array.isArray(data.tool_recommendations)) {
+    data.tool_recommendations = data.tool_recommendations.slice(0, maxTools);
   }
   return data;
 }

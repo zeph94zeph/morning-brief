@@ -37,9 +37,9 @@ export async function analyzeTrends(
     .replace("{detail_rule}", detailRule(settings));
 
   const res = await retryOnTransient(
-    () =>
+    (model) =>
       ai.models.generateContent({
-        model: settings.analysis.trendAnalysisModel,
+        model,
         contents: prompt,
         config: {
           temperature: settings.analysis.temperature,
@@ -47,8 +47,7 @@ export async function analyzeTrends(
           responseSchema: analysisResponseSchema as Record<string, unknown>,
         },
       }),
-    settings.analysis.maxGeminiAttempts,
-    settings.analysis.geminiRetryDelayMs,
+    settings.analysis,
   );
 
   const candidate = (res as { candidates?: Array<{ finishReason?: string }> })
@@ -66,7 +65,13 @@ export async function analyzeTrends(
   }
 
   try {
-    return AnalysisSchema.parse(JSON.parse(text));
+    const analysis = AnalysisSchema.parse(JSON.parse(text));
+    // 件数の上限はプロンプトでも伝えているが、守られないことがあるのでここでも切る
+    analysis.tool_recommendations = analysis.tool_recommendations.slice(
+      0,
+      settings.toolAdvisor.maxRecommendations,
+    );
+    return analysis;
   } catch (cause) {
     throw new UserFacingError(
       "Geminiの応答をパースできませんでした。再実行してみてください。",
@@ -75,27 +80,61 @@ export async function analyzeTrends(
   }
 }
 
-/** 503 / 429 など一時的エラーは最大6回まで試行する */
+/**
+ * 503 / 429 など一時的エラーは maxGeminiAttempts 回まで試す。
+ * 混雑（503）はモデルごとに起きるので、本命が switchToFallbackAfter 回続けて失敗したら
+ * 待たずに予備モデル（fallbackModel）を試し、以降は本命と予備を交互に使う。
+ * 予備モデルが一時的エラー以外で失敗したら（モデル名が無効など）、予備は使うのをやめて本命だけで続ける。
+ */
 async function retryOnTransient<T>(
-  fn: () => Promise<T>,
-  maxAttempts: number,
-  retryDelayMs: number,
+  fn: (model: string) => Promise<T>,
+  opts: Settings["analysis"],
 ): Promise<T> {
   const retryableStatuses = new Set([429, 503]);
+  const { maxGeminiAttempts: maxAttempts, geminiRetryDelayMs: retryDelayMs } = opts;
+  let fallback = opts.fallbackModel || undefined;
+  let primaryFailures = 0;
+  let lastWasFallback = false;
+  let waits = 0;
+  // 本命が続けて失敗していて、直前が予備でなければ、次は予備の番
+  const fallbackIsNext = (): boolean =>
+    fallback !== undefined &&
+    primaryFailures >= opts.switchToFallbackAfter &&
+    !lastWasFallback;
+
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const useFallback: boolean = fallbackIsNext();
+    const model: string = useFallback && fallback ? fallback : opts.trendAnalysisModel;
     try {
-      return await fn();
+      return await fn(model);
     } catch (err) {
       const status = (err as { status?: number }).status;
-      if (retryableStatuses.has(status ?? 0) && attempt < maxAttempts) {
-        const waitMs = attempt * retryDelayMs;
+      const transient = retryableStatuses.has(status ?? 0);
+      if (useFallback && !transient) {
         console.warn(
-          `[Gemini] ${status} エラー。${waitMs / 1000}秒後にリトライ (${attempt}/${maxAttempts})...`,
+          `[Gemini] 予備モデル ${model} が使えません（${status ?? "エラー"}）。以降は ${opts.trendAnalysisModel} だけで続けます。`,
         );
-        await new Promise((r) => setTimeout(r, waitMs));
+        fallback = undefined;
+      } else if (!transient) {
+        throw err;
+      }
+      if (attempt >= maxAttempts) throw err;
+
+      lastWasFallback = useFallback;
+      if (!useFallback) primaryFailures++;
+
+      // 次に予備モデルを試せるなら待たない（別モデルなので混雑の影響を受けにくい）
+      if (fallbackIsNext()) {
+        console.warn(
+          `[Gemini] ${model} が ${status} エラー。予備モデル ${fallback} に切り替えます (${attempt}/${maxAttempts})...`,
+        );
         continue;
       }
-      throw err;
+      const waitMs = ++waits * retryDelayMs;
+      console.warn(
+        `[Gemini] ${model} が ${status ?? "エラー"}。${waitMs / 1000}秒後にリトライ (${attempt}/${maxAttempts})...`,
+      );
+      await new Promise((r) => setTimeout(r, waitMs));
     }
   }
   throw new Error("unreachable");

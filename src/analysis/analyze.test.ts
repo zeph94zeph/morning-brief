@@ -53,6 +53,8 @@ const mockSettings: Settings = {
   analysis: {
     urlSummaryModel: "gemini-2.5-flash",
     trendAnalysisModel: "gemini-2.5-pro",
+    fallbackModel: "",
+    switchToFallbackAfter: 2,
     temperature: 0,
     maxGeminiAttempts: 6,
     geminiRetryDelayMs: 30_000,
@@ -147,5 +149,128 @@ describe("analyzeTrends", () => {
     await expect(resultPromise).resolves.toMatchObject(validResponse);
     expect(mockGenerateContent).toHaveBeenCalledTimes(3);
     vi.useRealTimers();
+  });
+
+  describe("予備モデル", () => {
+    const busy = () => Object.assign(new Error("busy"), { status: 503 });
+    const ok = {
+      text: JSON.stringify(validResponse),
+      candidates: [{ finishReason: "STOP" }],
+    };
+    const fallbackSettings: Settings = {
+      ...mockSettings,
+      analysis: {
+        ...mockSettings.analysis,
+        fallbackModel: "gemini-lite",
+        switchToFallbackAfter: 2,
+        maxGeminiAttempts: 6,
+        geminiRetryDelayMs: 10,
+      },
+    };
+    const models = () => mockGenerateContent.mock.calls.map((c) => c[0].model);
+
+    it("本命が2回続けて 503 なら、待たずに予備モデルを試す", async () => {
+      vi.useFakeTimers();
+      mockGenerateContent.mockReset();
+      mockGenerateContent
+        .mockRejectedValueOnce(busy())
+        .mockRejectedValueOnce(busy())
+        .mockResolvedValueOnce(ok);
+
+      const resultPromise = analyzeTrends(sampleTweets, mockConfig, fallbackSettings);
+      // 待つのは1回目の失敗の後（10ms）だけ。2回目の失敗の後はすぐ予備へ
+      await vi.advanceTimersByTimeAsync(10);
+
+      await expect(resultPromise).resolves.toMatchObject(validResponse);
+      expect(models()).toEqual(["gemini-2.5-pro", "gemini-2.5-pro", "gemini-lite"]);
+      vi.useRealTimers();
+    });
+
+    it("予備も 503 なら、本命と予備を交互に試す", async () => {
+      vi.useFakeTimers();
+      mockGenerateContent.mockReset();
+      mockGenerateContent
+        .mockRejectedValueOnce(busy())
+        .mockRejectedValueOnce(busy())
+        .mockRejectedValueOnce(busy())
+        .mockRejectedValueOnce(busy())
+        .mockResolvedValueOnce(ok);
+
+      const resultPromise = analyzeTrends(sampleTweets, mockConfig, fallbackSettings);
+      await vi.advanceTimersByTimeAsync(10); // 本命1回目の後
+      await vi.advanceTimersByTimeAsync(20); // 予備の後
+
+      await expect(resultPromise).resolves.toMatchObject(validResponse);
+      expect(models()).toEqual([
+        "gemini-2.5-pro",
+        "gemini-2.5-pro",
+        "gemini-lite",
+        "gemini-2.5-pro",
+        "gemini-lite",
+      ]);
+      vi.useRealTimers();
+    });
+
+    it("予備モデルの名前が無効（404）でも止まらず、本命だけで続ける", async () => {
+      vi.useFakeTimers();
+      mockGenerateContent.mockReset();
+      mockGenerateContent
+        .mockRejectedValueOnce(busy())
+        .mockRejectedValueOnce(busy())
+        .mockRejectedValueOnce(Object.assign(new Error("not found"), { status: 404 }))
+        .mockRejectedValueOnce(busy())
+        .mockResolvedValueOnce(ok);
+
+      const resultPromise = analyzeTrends(sampleTweets, mockConfig, fallbackSettings);
+      await vi.advanceTimersByTimeAsync(10);
+      await vi.advanceTimersByTimeAsync(20);
+      await vi.advanceTimersByTimeAsync(30);
+
+      await expect(resultPromise).resolves.toMatchObject(validResponse);
+      expect(models()).toEqual([
+        "gemini-2.5-pro",
+        "gemini-2.5-pro",
+        "gemini-lite",
+        "gemini-2.5-pro",
+        "gemini-2.5-pro",
+      ]);
+      vi.useRealTimers();
+    });
+
+    it("本命が一時的でないエラー（400 など）なら、すぐ失敗にする", async () => {
+      mockGenerateContent.mockReset();
+      mockGenerateContent.mockRejectedValueOnce(
+        Object.assign(new Error("bad request"), { status: 400 }),
+      );
+
+      await expect(
+        analyzeTrends(sampleTweets, mockConfig, fallbackSettings),
+      ).rejects.toThrow("bad request");
+      expect(mockGenerateContent).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("AIツールは maxRecommendations 件までに切る", async () => {
+    mockGenerateContent.mockReset();
+    const tool = (name: string) => ({
+      tool: name,
+      verdict: "推奨",
+      reason: "理由",
+      sources: [],
+      category: "watched",
+    });
+    mockGenerateContent.mockResolvedValue({
+      text: JSON.stringify({
+        ...validResponse,
+        tool_recommendations: ["A", "B", "C", "D"].map(tool),
+      }),
+      candidates: [{ finishReason: "STOP" }],
+    });
+
+    const result = await analyzeTrends(sampleTweets, mockConfig, {
+      ...mockSettings,
+      toolAdvisor: { ...mockSettings.toolAdvisor, maxRecommendations: 3 },
+    });
+    expect(result.tool_recommendations.map((r) => r.tool)).toEqual(["A", "B", "C"]);
   });
 });

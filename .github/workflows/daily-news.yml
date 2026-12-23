@@ -1,13 +1,15 @@
 name: Morning Brief
 
 # 配信は毎朝 05:30 JST までに届ける。
-# 主役：外部の時刻サービス（cron-job.org）が 05:22 JST にこのワークフローを
+# 主役：外部の時刻サービス（cron-job.org）が 05:10 JST にこのワークフローを
 #   workflow_dispatch（source=routine）で起動する。手動起動は数秒で始まり、
-#   3〜7分で LINE に届く。設定手順は docs/schedule.md。
+#   ふだんは3〜6分、Gemini が混雑した日は最大10分ほどで LINE に届く。設定手順は docs/schedule.md。
 # 予備：GitHub の schedule。実測で 2〜15時間遅れる（2026-12 は 16〜18時台に届いた）ため
 #   時刻どおりには使えない。主役が動かなかった日のためだけに残す。
 #   05:30 より前に届いて主役の起動が空振りしないよう、予備の時刻は 05:30 より後にする。
 # どちらの起動でも、日本時間の当日分が配信済みなら何もしない（二重配信しない）。
+# 予備が日付をまたぐほど遅れたとき（日本時間 00:00〜05:29 に始まったとき）も何もしない。
+#   2026-12-16 は前日分の予備が 00:07 に始まって深夜に配信し、朝の主役が「配信済み」で空振りした。
 on:
   workflow_dispatch:   # 手動実行ボタン / cron-job.org からの起動
     inputs:
@@ -41,6 +43,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          # 遅れた予備が深夜〜早朝に配信すると、朝の主役が「配信済み」で空振りする。主役（05:10）に任せる
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
+            hm=$(TZ=Asia/Tokyo date +%H%M)
+            if [ "$((10#$hm))" -lt 530 ]; then
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              echo "予備の起動が日本時間 05:30 より前（${hm}）に始まったため、何もしません（朝の起動に任せます）。"
+              exit 0
+            fi
+          fi
           today=$(TZ=Asia/Tokyo date +%F)
           midnight=$(TZ=Asia/Tokyo date -d "$today 00:00:00" +%s)
           since=$(date -u -d "@$((midnight - 3600))" +%Y-%m-%dT%H:%M:%SZ)

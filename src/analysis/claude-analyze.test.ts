@@ -41,6 +41,8 @@ const settings: Settings = {
   analysis: {
     urlSummaryModel: "gemini-2.5-flash",
     trendAnalysisModel: "gemini-2.5-flash",
+    fallbackModel: "",
+    switchToFallbackAfter: 2,
     temperature: 0,
     maxGeminiAttempts: 1,
     geminiRetryDelayMs: 0,

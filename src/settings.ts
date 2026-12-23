@@ -58,6 +58,10 @@ export interface Settings {
   analysis: {
     urlSummaryModel: string;
     trendAnalysisModel: string;
+    /** trendAnalysisModel が混雑（503）で続けて失敗したときに試す予備モデル。空文字なら使わない */
+    fallbackModel: string;
+    /** 本命が何回続けて失敗したら予備モデルを試すか */
+    switchToFallbackAfter: number;
     temperature: number;
     maxGeminiAttempts: number;
     geminiRetryDelayMs: number;
@@ -134,6 +138,10 @@ export const settings: Settings = {
   analysis: {
     urlSummaryModel: "gemini-2.5-flash",
     trendAnalysisModel: "gemini-2.5-flash",
+    // 朝は gemini-2.5-flash が混雑（503）しやすく、待ち直しで最大5分かかっていた（2026-12 実測）。
+    // 2回続けて失敗したら、待たずに別モデルを試す
+    fallbackModel: "gemini-2.5-flash-lite",
+    switchToFallbackAfter: 2,
     temperature: 0,
     maxGeminiAttempts: 6,
     geminiRetryDelayMs: 30_000,
@@ -155,7 +163,8 @@ export const settings: Settings = {
   },
   toolAdvisor: {
     enabled: true,
-    maxRecommendations: 5,
+    // 具体的な動きがあったツールだけを載せる。5件だと中身のない項目で埋まりがちだった
+    maxRecommendations: 3,
     watchedTools: [
       "Codex",
       "Claude Code",
@@ -211,7 +220,6 @@ export const settings: Settings = {
       { name: "日刊スポーツ サッカー", url: "https://www.nikkansports.com/soccer/atom.xml" },
       // ── AI 専門メディア ──────────────────────────────────────
       { name: "TechCrunch AI",    url: "https://techcrunch.com/category/artificial-intelligence/feed/" },
-      { name: "VentureBeat AI",   url: "https://venturebeat.com/category/ai/feed/" },
       { name: "MIT Tech Review",  url: "https://www.technologyreview.com/feed/" },
       { name: "The Verge AI",     url: "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml" },
       { name: "Ars Technica AI",  url: "https://arstechnica.com/ai/feed/" },

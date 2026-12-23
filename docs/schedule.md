@@ -3,12 +3,12 @@
 ## しくみ
 
 ```
-cron-job.org（05:22 JST）
+cron-job.org（05:10 JST）
   └─ GitHub API で daily-news.yml を起動（source=routine）
-       └─ GitHub Actions：記事集め → 分析 → LINE 配信（3〜7分）→ 05:30 までに届く
+       └─ GitHub Actions：記事集め → 分析 → 音声 → LINE 配信（ふだん3〜6分・混雑時は最大10分）→ 05:30 までに届く
 
 GitHub の schedule（05:47 / 06:17 JST 指定。実際は数時間遅れる）
-  └─ 予備。当日分が配信済みなら何もしない
+  └─ 予備。当日分が配信済みなら何もしない。日付をまたいで 00:00〜05:29 に始まったときも何もしない
 ```
 
 GitHub の `schedule` は時刻どおりに動きません。2026-12 の実測では 03:07 JST 指定のものが
@@ -38,7 +38,7 @@ GitHub の `schedule` は時刻どおりに動きません。2026-12 の実測�
 2. **CREATE CRONJOB**
    - Title: `Morning Brief`
    - URL: `https://api.github.com/repos/zeph94zeph/morning-brief/actions/workflows/daily-news.yml/dispatches`
-   - Execution schedule: **Custom** → 毎日 `5` 時 `22` 分
+   - Execution schedule: **Custom** → 毎日 `5` 時 `10` 分
    - Time zone: **Asia/Tokyo**（既定が UTC のことがあるので必ず確認）
 3. **ADVANCED** タブ
    - Request method: **POST**
@@ -59,14 +59,15 @@ GitHub の `schedule` は時刻どおりに動きません。2026-12 の実測�
 
 ## 時刻を変えたいとき
 
-cron-job.org の時刻だけを変えます（例：06:00 に届けたい → 05:52 に起動）。
-実行は 3〜7分かかるので、届けたい時刻の 8分前に起動すると間に合います。
+cron-job.org の時刻だけを変えます（例：06:00 に届けたい → 05:40 に起動）。
+実行はふだん 3〜6分ですが、Gemini が混雑した朝は待ち直しで 9分近くかかった日があります（2026-12-19 は 05:22 起動で 05:30:34 着）。
+届けたい時刻の 20分前に起動すると間に合います。
 `daily-news.yml` の予備の schedule は、届けたい時刻より後にしておきます
 （前にすると、予備が早く動いた日に早い時刻に届き、主役の起動は「配信済み」で空振りします）。
 
 ## 届かなかった日の確認
 
-1. GitHub の Actions タブで、その日の朝 05:22 ごろに `workflow_dispatch` の実行があるか
+1. GitHub の Actions タブで、その日の朝 05:10 ごろに `workflow_dispatch` の実行があるか
    - 無い → cron-job.org の実行履歴を見る（401/403 なら鍵の期限切れや権限）
    - ある → その実行のログで失敗した段を見る（`docs/troubleshooting.md`）
 2. 予備の schedule が昼〜夕方に届けているはず。急ぐときは Actions タブの **Run workflow** で手動実行する（source は `manual` のままでよい）
