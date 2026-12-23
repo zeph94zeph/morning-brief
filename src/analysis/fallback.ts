@@ -9,9 +9,10 @@ const AI_SOURCE_PATTERNS = [
   /openai/i,
   /google/i,
   /hugging\s*face/i,
+  / IT$/,
 ];
 
-const WORLD_SOURCE_PATTERNS = [/bbc/i, /cnn/i, /jiji/i];
+const WORLD_SOURCE_PATTERNS = [/bbc/i, /cnn/i, /jiji/i, /国際/];
 
 const ENTERTAINMENT_SOURCE_PATTERNS = [/エンタメ/, /芸能/];
 

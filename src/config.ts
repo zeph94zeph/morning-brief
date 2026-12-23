@@ -27,6 +27,11 @@ const baseSchema = z.object({
     .enum(["true", "false", ""])
     .default("false")
     .transform((v) => v === "true"),
+  // true にすると LINE に送らず、音声も作らず、配信文をログに出すだけにする（試運転用）
+  DRY_RUN: z
+    .enum(["true", "false", ""])
+    .default("false")
+    .transform((v) => v === "true"),
 });
 
 const xSchema = z.object({

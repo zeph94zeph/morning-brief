@@ -3,6 +3,13 @@ export interface RssFeed {
   name: string;
   /** RSS フィード URL */
   url: string;
+  /**
+   * 媒体名。出典の表示と「何社が報じたか」の数え方に使う。
+   * 同じ媒体のフィードには同じ名前を付ける（例: 「NHK 政治」「NHK 経済」はどちらも "NHK"）。省略すると name を使う
+   */
+  outlet?: string;
+  /** ポータルの編集部が選んだ注目記事のフィードなら true。話題の大きさの目安にする */
+  editorPicks?: boolean;
 }
 
 export interface ToolAdvisorSettings {
@@ -24,6 +31,10 @@ export interface Settings {
     enabled: boolean;
     /** 本文を取りに行く URL の上限。Jina の無料枠と Claude の入力コストを守るための安全弁 */
     maxUrls: number;
+    /** 2段階分析（analysis.twoStage）で、1つのニュースにつき本文を読む記事の数 */
+    bodiesPerStory: number;
+    /** 2段階分析で、1記事の本文のうち文章づくりに渡す文字数 */
+    maxBodyChars: number;
     timeoutMs: number;
     parallelism: number;
     maxSummaryChars: number;
@@ -58,6 +69,13 @@ export interface Settings {
   analysis: {
     urlSummaryModel: string;
     trendAnalysisModel: string;
+    /**
+     * true: 見出しでニュースを選んでから、選んだ記事の本文を読んで書く（2段階）。
+     * false: 以前の方式。先に決めた記事だけ本文を読み、全記事を一度に渡して選ぶ・書くを同時にする
+     */
+    twoStage: boolean;
+    /** 1つのニュースに付ける出典の数（別々の媒体から選ぶ） */
+    sourcesPerItem: number;
     /** trendAnalysisModel が混雑（503）で続けて失敗したときに試す予備モデル。空文字なら使わない */
     fallbackModel: string;
     /** 本命が何回続けて失敗したら予備モデルを試すか */
@@ -107,12 +125,16 @@ export const settings: Settings = {
   },
   urlContent: {
     enabled: true,
-    // 本文を取りに行く記事数。ソースごとに新しい順で1件ずつ順番に選ぶ。
-    // Gemini 運用中は1件ごとに Gemini Flash で要約するので、無料枠の回数制限に収まるよう12件にしている
-    // （Claude に戻すなら36件が目安）
-    maxUrls: 12,
+    // 本文を取りに行く記事数の上限。
+    // 2段階分析では「選んだニュース15件 × bodiesPerStory ＋ AIツールの材料6件」が最大なので36件あれば足りる
+    // （analysis.twoStage=false に戻すなら、1件ごとに Gemini Flash で要約するので12件に下げる）
+    maxUrls: 36,
+    bodiesPerStory: 2,
+    maxBodyChars: 4000,
     timeoutMs: 10_000,
-    parallelism: 10,
+    // 本文は媒体のサイトから直接取り、取れなかったものだけ Jina Reader に頼む。
+    // Jina は鍵なしだと1分あたりの回数が限られるので、同時に取りに行く数は控えめにする
+    parallelism: 6,
     maxSummaryChars: 200,
     inputCharsMultiplier: 20,
   },
@@ -138,6 +160,8 @@ export const settings: Settings = {
   analysis: {
     urlSummaryModel: "gemini-2.5-flash",
     trendAnalysisModel: "gemini-2.5-flash",
+    twoStage: true,
+    sourcesPerItem: 2,
     // 朝は gemini-2.5-flash が混雑（503）しやすく、待ち直しで最大5分かかっていた（2026-12 実測）。
     // 2回続けて失敗したら、待たずに別モデルを試す
     fallbackModel: "gemini-2.5-flash-lite",
@@ -198,35 +222,42 @@ export const settings: Settings = {
   },
   rss: {
     feeds: [
-            // ── 日本の政治・経済 ─────────────────────────────────
-      { name: "NHK 政治",       url: "https://news.web.nhk/n-data/conf/na/rss/cat4.xml" },
-      { name: "NHK 経済",       url: "https://news.web.nhk/n-data/conf/na/rss/cat5.xml" },
+      // outlet は媒体名（出典の表示と「何社が報じたか」の数え方に使う）。
+      // editorPicks は Yahoo!ニュースのトピックス（編集部が選んだ注目記事）。話題の大きさの目安になる
+      // ── 主要ニュース（分野を問わず、いま大きく扱われている話題） ──────────
+      { name: "Yahoo!ニュース 主要", url: "https://news.yahoo.co.jp/rss/topics/top-picks.xml", outlet: "Yahoo!ニュース", editorPicks: true },
+      // ── 日本の政治・経済 ─────────────────────────────────
+      { name: "NHK 政治",       url: "https://news.web.nhk/n-data/conf/na/rss/cat4.xml", outlet: "NHK" },
+      { name: "NHK 経済",       url: "https://news.web.nhk/n-data/conf/na/rss/cat5.xml", outlet: "NHK" },
       { name: "東洋経済",        url: "https://toyokeizai.net/list/feed/rss" },
-            // ── 世界のニュース ────────────────────────────────
-      { name: "BBC Japan",        url: "https://feeds.bbci.co.uk/japanese/rss.xml" },
+      { name: "Yahoo!ニュース 国内", url: "https://news.yahoo.co.jp/rss/topics/domestic.xml", outlet: "Yahoo!ニュース", editorPicks: true },
+      { name: "Yahoo!ニュース 経済", url: "https://news.yahoo.co.jp/rss/topics/business.xml", outlet: "Yahoo!ニュース", editorPicks: true },
+      // ── 世界のニュース ────────────────────────────────
+      { name: "BBC Japan",        url: "https://feeds.bbci.co.uk/japanese/rss.xml", outlet: "BBC" },
       { name: "時事通信",          url: "https://www.jiji.com/rss/ranking.rdf" },
-      { name: "CNN Japan",        url: "https://feeds.cnn.co.jp/cnn/rss" },
-      { name: "NHK 国際",          url: "https://news.web.nhk/n-data/conf/na/rss/cat6.xml" },
+      { name: "CNN Japan",        url: "https://feeds.cnn.co.jp/cnn/rss", outlet: "CNN" },
+      { name: "NHK 国際",          url: "https://news.web.nhk/n-data/conf/na/rss/cat6.xml", outlet: "NHK" },
+      { name: "Yahoo!ニュース 国際", url: "https://news.yahoo.co.jp/rss/topics/world.xml", outlet: "Yahoo!ニュース", editorPicks: true },
       // ── エンタメ（世間の話題） ────────────────────────────────
-      // トピックス（編集部が選んだ注目記事）なので、話題の大きさの目安になる
-      { name: "Yahoo!ニュース エンタメ", url: "https://news.yahoo.co.jp/rss/topics/entertainment.xml" },
-      { name: "Yahoo!ニュース エンタメ全般", url: "https://news.yahoo.co.jp/rss/categories/entertainment.xml" },
-      { name: "日刊スポーツ 芸能",  url: "https://www.nikkansports.com/entertainment/atom.xml" },
+      { name: "Yahoo!ニュース エンタメ", url: "https://news.yahoo.co.jp/rss/topics/entertainment.xml", outlet: "Yahoo!ニュース", editorPicks: true },
+      { name: "Yahoo!ニュース エンタメ全般", url: "https://news.yahoo.co.jp/rss/categories/entertainment.xml", outlet: "Yahoo!ニュース" },
+      { name: "日刊スポーツ 芸能",  url: "https://www.nikkansports.com/entertainment/atom.xml", outlet: "日刊スポーツ" },
       // ── スポーツ ──────────────────────────────────────────
       // 「日刊スポーツ 芸能」はエンタメ扱い。名前に「スポーツ」を含むフィードは簡易版でスポーツに入る
-      { name: "Yahoo!ニュース スポーツ", url: "https://news.yahoo.co.jp/rss/topics/sports.xml" },
-      { name: "Yahoo!ニュース スポーツ全般", url: "https://news.yahoo.co.jp/rss/categories/sports.xml" },
-      { name: "日刊スポーツ 野球",  url: "https://www.nikkansports.com/baseball/atom.xml" },
-      { name: "日刊スポーツ サッカー", url: "https://www.nikkansports.com/soccer/atom.xml" },
+      { name: "Yahoo!ニュース スポーツ", url: "https://news.yahoo.co.jp/rss/topics/sports.xml", outlet: "Yahoo!ニュース", editorPicks: true },
+      { name: "Yahoo!ニュース スポーツ全般", url: "https://news.yahoo.co.jp/rss/categories/sports.xml", outlet: "Yahoo!ニュース" },
+      { name: "日刊スポーツ 野球",  url: "https://www.nikkansports.com/baseball/atom.xml", outlet: "日刊スポーツ" },
+      { name: "日刊スポーツ サッカー", url: "https://www.nikkansports.com/soccer/atom.xml", outlet: "日刊スポーツ" },
       // ── AI 専門メディア ──────────────────────────────────────
-      { name: "TechCrunch AI",    url: "https://techcrunch.com/category/artificial-intelligence/feed/" },
+      { name: "TechCrunch AI",    url: "https://techcrunch.com/category/artificial-intelligence/feed/", outlet: "TechCrunch" },
       { name: "MIT Tech Review",  url: "https://www.technologyreview.com/feed/" },
-      { name: "The Verge AI",     url: "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml" },
-      { name: "Ars Technica AI",  url: "https://arstechnica.com/ai/feed/" },
-      { name: "ITmedia AI+",      url: "https://rss.itmedia.co.jp/rss/2.0/aiplus.xml" },
+      { name: "The Verge AI",     url: "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml", outlet: "The Verge" },
+      { name: "Ars Technica AI",  url: "https://arstechnica.com/ai/feed/", outlet: "Ars Technica" },
+      { name: "ITmedia AI+",      url: "https://rss.itmedia.co.jp/rss/2.0/aiplus.xml", outlet: "ITmedia" },
       { name: "Publickey",        url: "https://www.publickey1.jp/atom.xml" },
+      { name: "Yahoo!ニュース IT", url: "https://news.yahoo.co.jp/rss/topics/it.xml", outlet: "Yahoo!ニュース", editorPicks: true },
       // ── 公式ブログ ───────────────────────────────────────────
-      { name: "OpenAI Blog",      url: "https://openai.com/news/rss.xml" },
+      { name: "OpenAI Blog",      url: "https://openai.com/news/rss.xml", outlet: "OpenAI" },
       { name: "Google Research",   url: "https://research.google/blog/rss/" },
       { name: "Hugging Face",     url: "https://huggingface.co/blog/feed.xml" },
       { name: "Google DeepMind",  url: "https://deepmind.google/blog/rss.xml" },

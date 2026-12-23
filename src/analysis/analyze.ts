@@ -86,7 +86,7 @@ export async function analyzeTrends(
  * 待たずに予備モデル（fallbackModel）を試し、以降は本命と予備を交互に使う。
  * 予備モデルが一時的エラー以外で失敗したら（モデル名が無効など）、予備は使うのをやめて本命だけで続ける。
  */
-async function retryOnTransient<T>(
+export async function retryOnTransient<T>(
   fn: (model: string) => Promise<T>,
   opts: Settings["analysis"],
 ): Promise<T> {

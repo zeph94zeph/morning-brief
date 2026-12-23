@@ -21,6 +21,7 @@ const mockConfig: Config = {
   LINE_CHANNEL_ACCESS_TOKEN: "test-token",
   LINE_USER_ID: "U123",
   USE_SAMPLE_DATA: true,
+  DRY_RUN: false,
   USE_RSS: false,
 };
 
@@ -29,6 +30,8 @@ const mockSettings: Settings = {
   urlContent: {
     enabled: true,
     maxUrls: 50,
+    bodiesPerStory: 2,
+    maxBodyChars: 4000,
     timeoutMs: 5000,
     parallelism: 5,
     maxSummaryChars: 200,
@@ -52,6 +55,8 @@ const mockSettings: Settings = {
   analysis: {
     urlSummaryModel: "gemini-2.5-flash",
     trendAnalysisModel: "gemini-2.5-pro",
+    twoStage: false,
+    sourcesPerItem: 2,
     fallbackModel: "",
     switchToFallbackAfter: 2,
     temperature: 0,

@@ -1,0 +1,332 @@
+import { GoogleGenAI } from "@google/genai";
+import { z } from "zod";
+import { zodToJsonSchema } from "zod-to-json-schema";
+import type { Analysis } from "./schema.js";
+import { SELECT_PROMPT, WRITE_PROMPT } from "./prompts.js";
+import { buildToolAdvisorContext, retryOnTransient } from "./analyze.js";
+import { detailRule } from "./claude-analyze.js";
+import { fetchArticleBodies } from "../sources/article-body.js";
+import type { Config } from "../config.js";
+import type { Settings } from "../settings.js";
+import type { RawTweet } from "../types.js";
+import { UserFacingError } from "../utils/errors.js";
+import { cleanText } from "../utils/post-optimizer.js";
+
+/** 同じ出来事が2つのカテゴリに入ったときに残す順（prompts.ts のカテゴリ定義の優先順位と同じ） */
+const CATEGORIES = [
+  "ai_news",
+  "world_news",
+  "political_economic_news",
+  "entertainment_news",
+  "sports_news",
+] as const;
+type Category = (typeof CATEGORIES)[number];
+
+/** 「話題の大きい順」に並べるカテゴリ。報じた媒体の数が多いものを上にする */
+const IMPACT_ORDERED: readonly Category[] = ["entertainment_news", "sports_news"];
+
+const STORIES_PER_CATEGORY = 3;
+const MAX_ARTICLES_PER_STORY = 4;
+const MAX_TOOL_ARTICLES = 6;
+
+// 件数の上限はスキーマに入れず、受け取った後に切る（1件多いだけで全体を失敗にしないため）
+const PickSchema = z.object({
+  headline: z.string(),
+  article_ids: z.array(z.number()),
+});
+const SelectionSchema = z.object({
+  political_economic_news: z.array(PickSchema),
+  world_news: z.array(PickSchema),
+  ai_news: z.array(PickSchema),
+  entertainment_news: z.array(PickSchema),
+  sports_news: z.array(PickSchema),
+  tool_article_ids: z.array(z.number()),
+});
+
+const DraftSchema = z.object({
+  items: z.array(
+    z.object({
+      story_id: z.string(),
+      title: z.string(),
+      details: z.array(z.string()),
+    }),
+  ),
+  tool_recommendations: z.array(
+    z.object({
+      tool: z.string(),
+      verdict: z.enum(["推奨", "保留", "注視"]),
+      reason: z.string(),
+      article_ids: z.array(z.number()),
+      category: z.enum(["watched", "discovered"]),
+    }),
+  ),
+});
+
+const toGeminiSchema = (schema: z.ZodTypeAny): Record<string, unknown> =>
+  zodToJsonSchema(schema, { target: "openApi3", $refStrategy: "none" }) as Record<string, unknown>;
+const selectionResponseSchema = toGeminiSchema(SelectionSchema);
+const draftResponseSchema = toGeminiSchema(DraftSchema);
+
+/** 記事一覧に番号を振ったもの。モデルには URL ではなくこの番号でやり取りさせる（URL の写し間違いを防ぐ） */
+export interface Article {
+  id: number;
+  outlet: string;
+  pick: boolean;
+  text: string;
+  url: string;
+}
+
+/** 選ばれたニュース1件。articles は同じ出来事を報じた記事（媒体の違うものが先） */
+export interface Story {
+  id: string;
+  category: Category;
+  headline: string;
+  articles: Article[];
+  /** 報じた媒体の数 */
+  outlets: number;
+}
+
+export interface Selection {
+  stories: Story[];
+  toolArticles: Article[];
+}
+
+/**
+ * Gemini で2段階の分析をする。
+ *   1. 選ぶ: 全記事の見出しと冒頭から、配信するニュースを選ぶ
+ *   2. 読む: 選んだニュースの記事だけ、本文を取りに行く
+ *   3. 書く: 本文を材料に、配信用の文章を書く
+ * 先に本文を読む記事を決めていた以前の方式では、選ばれたニュースの本文をほとんど読めていなかった
+ * （約300件中 4〜11件。2026-12 実測）。
+ */
+export async function analyzeInTwoStages(
+  tweets: RawTweet[],
+  config: Config,
+  settings: Settings,
+): Promise<Analysis> {
+  const ai = new GoogleGenAI({ apiKey: config.GEMINI_API_KEY });
+  const articles = numberArticles(tweets, settings);
+  const toolAdvisorContext = buildToolAdvisorContext(settings.toolAdvisor);
+
+  console.info(`[3a/4] 記事 ${articles.length}件 の見出しから、配信するニュースを選んでいます...`);
+  const selectionText = await generateJson(
+    ai,
+    SELECT_PROMPT.replace("{tool_advisor_context}", toolAdvisorContext).replace(
+      "{json_data}",
+      JSON.stringify(
+        articles.map(({ id, outlet, pick, text }) => ({ id, outlet, pick, text })),
+        null,
+        1,
+      ),
+    ),
+    selectionResponseSchema,
+    settings,
+  );
+  const selection = buildSelection(parseJson(SelectionSchema, selectionText), articles);
+  if (selection.stories.length === 0) {
+    throw new UserFacingError("Gemini が配信するニュースを1件も選びませんでした。");
+  }
+  console.info(
+    `→ ${selection.stories.length}件 を選びました（複数の媒体が報じたもの ${
+      selection.stories.filter((s) => s.outlets > 1).length
+    }件）`,
+  );
+
+  console.info("[3b/4] 選んだニュースの本文を取得中...");
+  const bodies = await fetchArticleBodies(bodyUrls(selection, settings), config, settings);
+
+  console.info("[3c/4] 本文を読んで配信文を書いています...");
+  const draftText = await generateJson(
+    ai,
+    WRITE_PROMPT.replace("{detail_rule}", detailRule(settings))
+      .replace("{tool_advisor_context}", toolAdvisorContext)
+      .replace("{json_data}", JSON.stringify(writeMaterial(selection, bodies, settings), null, 1)),
+    draftResponseSchema,
+    settings,
+  );
+  return assemble(selection, parseJson(DraftSchema, draftText), settings);
+}
+
+async function generateJson(
+  ai: GoogleGenAI,
+  prompt: string,
+  responseSchema: Record<string, unknown>,
+  settings: Settings,
+): Promise<string> {
+  const res = await retryOnTransient(
+    (model) =>
+      ai.models.generateContent({
+        model,
+        contents: prompt,
+        config: {
+          temperature: settings.analysis.temperature,
+          responseMimeType: "application/json",
+          responseSchema,
+        },
+      }),
+    settings.analysis,
+  );
+  const finishReason = (res as { candidates?: Array<{ finishReason?: string }> })
+    .candidates?.[0]?.finishReason;
+  if (finishReason === "SAFETY") {
+    throw new UserFacingError("Geminiのセーフティフィルタで応答がブロックされました。");
+  }
+  if (!res.text) {
+    throw new UserFacingError("Geminiから空の応答が返りました。");
+  }
+  return res.text;
+}
+
+function parseJson<T extends z.ZodTypeAny>(schema: T, text: string): z.infer<T> {
+  try {
+    return schema.parse(JSON.parse(text)) as z.infer<T>;
+  } catch (cause) {
+    throw new UserFacingError("Geminiの応答をパースできませんでした。", { cause });
+  }
+}
+
+/** 記事に番号と媒体名を付ける */
+export function numberArticles(tweets: RawTweet[], settings: Settings): Article[] {
+  const feeds = new Map(settings.rss.feeds.map((f) => [f.name, f]));
+  return tweets.map((t, i) => {
+    const feed = feeds.get(t.authorId);
+    return {
+      id: i + 1,
+      outlet: feed?.outlet ?? t.authorId,
+      pick: feed?.editorPicks ?? false,
+      text: cleanText(t.quotedText ? `${t.text}\n${t.quotedText}` : t.text),
+      url: t.url,
+    };
+  });
+}
+
+/**
+ * モデルが返した番号を記事に戻し、使えないもの（存在しない番号・すでに別のニュースで使った記事）を除く。
+ * エンタメとスポーツは、報じた媒体の数が多い順に並べ直す（同数ならモデルの順のまま）。
+ */
+export function buildSelection(
+  raw: z.infer<typeof SelectionSchema>,
+  articles: Article[],
+): Selection {
+  const byId = new Map(articles.map((a) => [a.id, a]));
+  const used = new Set<number>();
+  const stories: Story[] = [];
+
+  for (const category of CATEGORIES) {
+    const picked: Story[] = [];
+    for (const pick of raw[category]) {
+      if (picked.length >= STORIES_PER_CATEGORY) break;
+      const found = [...new Set(pick.article_ids)]
+        .map((id) => byId.get(id))
+        .filter((a): a is Article => a !== undefined && !used.has(a.id))
+        .slice(0, MAX_ARTICLES_PER_STORY);
+      if (found.length === 0) continue;
+      found.forEach((a) => used.add(a.id));
+      picked.push({
+        id: `${category}-${picked.length + 1}`,
+        category,
+        headline: pick.headline,
+        articles: differentOutletsFirst(found),
+        outlets: new Set(found.map((a) => a.outlet)).size,
+      });
+    }
+    if (IMPACT_ORDERED.includes(category)) {
+      // Array.prototype.sort は安定ソートなので、媒体数が同じならモデルが付けた順が残る
+      picked.sort((a, b) => b.outlets - a.outlets);
+    }
+    stories.push(...picked);
+  }
+
+  const toolArticles = [...new Set(raw.tool_article_ids)]
+    .map((id) => byId.get(id))
+    .filter((a): a is Article => a !== undefined)
+    .slice(0, MAX_TOOL_ARTICLES);
+
+  return { stories, toolArticles };
+}
+
+/** 媒体ごとに最初の1本を前に寄せる（本文を読む記事・出典に、別々の媒体が選ばれるようにする） */
+function differentOutletsFirst(articles: Article[]): Article[] {
+  const seen = new Set<string>();
+  const first: Article[] = [];
+  const rest: Article[] = [];
+  for (const a of articles) {
+    if (seen.has(a.outlet)) rest.push(a);
+    else {
+      seen.add(a.outlet);
+      first.push(a);
+    }
+  }
+  return [...first, ...rest];
+}
+
+/** 本文を取りに行く URL。ニュース1件につき bodiesPerStory 本と、AIツールの材料 */
+export function bodyUrls(selection: Selection, settings: Settings): string[] {
+  const perStory = settings.urlContent.bodiesPerStory;
+  return [
+    ...selection.stories.flatMap((s) => s.articles.slice(0, perStory).map((a) => a.url)),
+    ...selection.toolArticles.map((a) => a.url),
+  ];
+}
+
+function writeMaterial(
+  selection: Selection,
+  bodies: Map<string, string>,
+  settings: Settings,
+): unknown {
+  const withBody = (a: Article) => {
+    const body = bodies.get(a.url)?.slice(0, settings.urlContent.maxBodyChars);
+    return { outlet: a.outlet, rss: a.text, ...(body ? { body } : {}) };
+  };
+  return {
+    stories: selection.stories.map((s) => ({
+      story_id: s.id,
+      category: s.category,
+      headline: s.headline,
+      articles: s.articles.map(withBody),
+    })),
+    tool_articles: selection.toolArticles.map((a) => ({ id: a.id, ...withBody(a) })),
+  };
+}
+
+/**
+ * 書かれた文章と、選んだときの記事情報を合わせて配信用の形にする。
+ * 出典（URL と媒体名）はモデルに書かせず、選んだ記事からここで付ける。
+ */
+export function assemble(
+  selection: Selection,
+  draft: z.infer<typeof DraftSchema>,
+  settings: Settings,
+): Analysis {
+  const written = new Map(draft.items.map((item) => [item.story_id, item]));
+  const analysis: Analysis = {
+    political_economic_news: [],
+    world_news: [],
+    ai_news: [],
+    entertainment_news: [],
+    sports_news: [],
+    tool_recommendations: [],
+  };
+
+  for (const story of selection.stories) {
+    const item = written.get(story.id);
+    const cited = story.articles.slice(0, settings.analysis.sourcesPerItem);
+    analysis[story.category].push({
+      // 書き漏らしたニュースは、選んだときの見出しだけで載せる（件数を減らさない）
+      title: item?.title || story.headline,
+      details: (item?.details ?? []).slice(0, settings.brief.detailsPerItem),
+      sources: cited.map((a) => a.url),
+      source_names: [...new Set(cited.map((a) => a.outlet))],
+    });
+  }
+
+  const toolUrls = new Map(selection.toolArticles.map((a) => [a.id, a.url]));
+  analysis.tool_recommendations = draft.tool_recommendations
+    .slice(0, settings.toolAdvisor.maxRecommendations)
+    .map(({ article_ids, ...rest }) => ({
+      ...rest,
+      sources: article_ids.flatMap((id) => toolUrls.get(id) ?? []),
+    }));
+
+  return analysis;
+}

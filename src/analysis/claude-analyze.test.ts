@@ -18,6 +18,8 @@ const settings: Settings = {
   urlContent: {
     enabled: true,
     maxUrls: 36,
+    bodiesPerStory: 2,
+    maxBodyChars: 4000,
     timeoutMs: 5000,
     parallelism: 5,
     maxSummaryChars: 200,
@@ -41,6 +43,8 @@ const settings: Settings = {
   analysis: {
     urlSummaryModel: "gemini-2.5-flash",
     trendAnalysisModel: "gemini-2.5-flash",
+    twoStage: false,
+    sourcesPerItem: 2,
     fallbackModel: "",
     switchToFallbackAfter: 2,
     temperature: 0,

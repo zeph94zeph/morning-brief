@@ -1,0 +1,47 @@
+name: Preview Brief
+
+# 試運転。本番と同じ流れ（記事集め → 分析）を走らせるが、LINE には送らず、音声も作らず、
+# 読み上げページも更新しない。配信文は実行ログに出る。
+# 分析まわりを変えたときに、配信する前に中身を確かめるために使う。
+on:
+  workflow_dispatch:
+  push:
+    branches: ['claude/**']
+    paths:
+      - 'src/analysis/**'
+      - 'src/sources/**'
+      - 'src/main.ts'
+      - 'src/settings.ts'
+      - '!src/**/*.test.ts'
+      - '.github/workflows/preview.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: preview-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+
+      - run: npm ci
+
+      - run: npm start
+        env:
+          USE_RSS: 'true'
+          DRY_RUN: 'true'
+          JINA_API_KEY: ${{ secrets.JINA_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          # LINE には送らないので本物の鍵は渡さない（設定の検証を通すための仮の値）
+          LINE_CHANNEL_ACCESS_TOKEN: dry-run
+          LINE_USER_ID: dry-run
