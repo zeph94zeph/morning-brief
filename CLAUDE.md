@@ -13,6 +13,10 @@ Gemini が混雑（503）で2回続けて失敗したら、待たずに予備モ
 Gemini の分析は2段階（`analysis.twoStage`）。全記事の見出しから配信するニュースを選び、選んだ記事だけ本文を読んで書く。
 複数の媒体が報じた話題を優先し、出典は別々の媒体から2つまで付ける（媒体名は `rss.feeds` の `outlet`）。
 ニュースを選ぶ段階だけは、予備モデルだと質が落ちるので本命を3回まで待つ。
+前回の配信（公開中の読み上げページの `brief.json`）と同じ話題は繰り返さない。前回出典にした記事は候補から外し、
+同じ話題は新しい展開があるときだけ選ばせる（設定は `previousBrief`）。
+配信できずに終わったら、ワークフローの `notify-failure` ジョブが LINE に失敗の知らせを送る。
+予備の起動で配信したときは、配信文の冒頭に理由（定時の起動がなかった／失敗した）を一言載せる。
 Claude の定時タスクからの起動は、起動の操作が権限チェックで拒否され 2026-12-01 から動かなくなったのでやめた。
 
 ## プロジェクト構造
@@ -21,6 +25,7 @@ Claude の定時タスクからの起動は、起動の操作が権限チェッ�
 src/
 ├── main.ts              # エントリポイント（最初にここを読む）
 ├── check-feeds.ts       # RSS フィードの健康診断（配信しない）
+├── notify-failure.ts    # 配信できなかったことを LINE に知らせる（ワークフローが失敗時に呼ぶ）
 ├── settings.ts          # 受講生が触る全設定（TS定数）
 ├── config.ts            # 環境変数の zod 検証
 ├── types.ts             # 共通型定義
@@ -28,6 +33,7 @@ src/
 │   ├── rss-feeds.ts     # RSS/Atom 並列取得（USE_RSS=true のとき使う既定ルート）
 │   ├── x-timeline.ts    # X API タイムライン取得 + モックルート分岐
 │   ├── article-body.ts  # 選んだ記事の本文を取る（サイトから直接 → だめなら Jina Reader）。Gemini 2段階用
+│   ├── previous-brief.ts # 前回の配信を読む（同じ話題を繰り返さないため）。Gemini 2段階用
 │   └── url-content.ts   # 分析の前に決まった数の本文を Jina Reader で取る（Claude と、以前の方式の Gemini 用）
 ├── analysis/
 │   ├── claude-analyze.ts # 本命。Claude が本文を読み検索で裏取り → JSON に整形（2段階）
@@ -39,6 +45,7 @@ src/
 │   └── prompts.ts       # プロンプト（Gemini 2段階用2つ + 以前の方式用2つ + Claude 用2つ）
 ├── delivery/
 │   ├── line.ts          # LINE Messaging API broadcast（現在の配信先。冒頭に読み上げページのリンク）
+│   ├── notices.ts       # LINE に載せるお知らせの文面（予備で配信した理由・失敗の知らせ）
 │   ├── reader.ts        # 読み上げページ用の site/brief.json と brief.mp3（Gemini 音声合成）を書き出す
 │   └── slack.ts         # 旧Slack配信。現在どこからも呼ばれていない
 └── utils/
@@ -61,6 +68,7 @@ DRY_RUN=true USE_RSS=true npm start # 試運転（LINE に送らず音声も作�
 USE_SAMPLE_DATA=true npm start # モックルート（X API / RSS 不要）
 npm start                      # X API ルート（X_* のシークレットが要る）
 npm run check-feeds            # RSS フィードの健康診断（LINE 配信なし・APIキー不要）
+DRY_RUN=true npm run notify-failure # 失敗の知らせの文面を確認（LINE に送らない）
 npm test                       # vitest
 npm run typecheck              # tsc --noEmit
 ```
