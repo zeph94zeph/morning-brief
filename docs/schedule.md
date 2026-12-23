@@ -20,9 +20,11 @@ GitHub の `schedule` は時刻どおりに動きません。2026-12 の実測�
 
 ### 1. GitHub で起動専用の鍵（トークン）を作る
 
-1. GitHub 右上のアイコン → **Settings** → 左下 **Developer settings**
-   → **Personal access tokens** → **Fine-grained tokens** → **Generate new token**
-2. 入力する内容
+1. 次のリンクを開く（名前・期限なし・権限が入力済みの状態で、鍵を作る画面が開く）
+   <https://github.com/settings/personal-access-tokens/new?name=morning-brief-cron&description=Start+the+Morning+Brief+workflow+from+cron-job.org&expires_in=none&actions=write>
+   - リンクを使わない場合: GitHub 右上のアイコン → **Settings** → 左下 **Developer settings**
+     → **Personal access tokens** → **Fine-grained tokens** → **Generate new token**
+2. 入力する内容（リンクから開いた場合は、Repository access だけ選べばよい。ほかは確認するだけ）
    - Token name: `morning-brief-cron`
    - Expiration: **No expiration**（期限なし）。期限を付けると、切れた日から定時の起動が止まり、作り直しが要る
    - Repository access: **Only select repositories** → `zeph94zeph/morning-brief` だけ
@@ -66,6 +68,15 @@ cron-job.org の時刻だけを変えます（例：06:00 に届けたい → 05
 届けたい時刻の 20分前に起動すると間に合います。
 `daily-news.yml` の予備の schedule は、届けたい時刻より後にしておきます
 （前にすると、予備が早く動いた日に早い時刻に届き、主役の起動は「配信済み」で空振りします）。
+
+## 放っておいても止まらないようにしてあること
+
+- **起動用の鍵**: 期限なしで作る（上の手順1）。期限つきで作った鍵だけは、期限が来たら作り直しが要る
+- **GitHub による自動停止**: GitHub は、公開リポジトリが 60日間更新されないと、定時実行のあるワークフローを無効にする
+  （無効になると cron-job.org からの起動も受け付けない）。`daily-news.yml` の `keepalive` ジョブが、
+  動くたびにワークフローを「有効」にし直して、この期限を延ばしている
+- 自動では防げないもの: Gemini のモデルの提供終了（`src/settings.ts` のモデル名を変える）、
+  RSS フィードの URL 変更（`npm run check-feeds` で確認）、cron-job.org や LINE 側の仕様変更
 
 ## 異常に気づくための知らせ（LINE）
 

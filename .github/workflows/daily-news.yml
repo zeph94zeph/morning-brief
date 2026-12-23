@@ -11,6 +11,7 @@ name: Morning Brief
 # 予備が配信したときは、配信文の冒頭に理由（定時の起動がなかった／失敗した）を一言載せる。
 #   起動用の鍵の期限切れや cron-job.org の停止に、その日のうちに気づけるようにするため。
 # 配信できずに終わったときは、LINE に失敗の知らせを送る（notify-failure ジョブ）。
+# 長く放置しても GitHub に自動で止められないよう、毎回このワークフローを「有効」にし直す（keepalive ジョブ）。
 # 予備が日付をまたぐほど遅れたとき（日本時間 00:00〜05:29 に始まったとき）も何もしない。
 #   2026-12-16 は前日分の予備が 00:07 に始まって深夜に配信し、朝の主役が「配信済み」で空振りした。
 on:
@@ -150,6 +151,22 @@ jobs:
     steps:
       - id: deploy
         uses: actions/deploy-pages@v4
+
+  # このワークフローが GitHub に自動で止められないようにする。
+  # GitHub は、公開リポジトリが 60日間更新されないと、定時実行（schedule）のあるワークフローを無効にする。
+  # 無効になると cron-job.org からの起動も受け付けなくなる。毎回「有効にする」を呼ぶと、その期限が延びる。
+  # 配信とは関係なく毎回動かし、失敗しても配信には影響させない。
+  keepalive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    continue-on-error: true
+    permissions:
+      actions: write
+    steps:
+      - name: ワークフローを有効のままにする
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/daily-news.yml/enable"
 
   # 配信できずに終わったことを LINE に知らせる。
   # LINE への送信まで終わっていた場合（読み上げページの準備だけ失敗した場合）は知らせない。
