@@ -10,12 +10,14 @@ import { settings } from "./settings.js";
 import { fetchHomeTimeline } from "./sources/x-timeline.js";
 import { fetchRssFeeds } from "./sources/rss-feeds.js";
 import { fetchUrlContents } from "./sources/url-content.js";
+import { loadPreviousBrief } from "./sources/previous-brief.js";
 import { summarizeUrls } from "./analysis/url-summarizer.js";
 import { analyzeWithClaude } from "./analysis/claude-analyze.js";
 import { analyzeTrends } from "./analysis/analyze.js";
 import { analyzeInTwoStages } from "./analysis/two-stage.js";
 import { buildFallbackAnalysis } from "./analysis/fallback.js";
 import { buildLineText, postToLine } from "./delivery/line.js";
+import { lateDeliveryNotice } from "./delivery/notices.js";
 import { writeReaderData } from "./delivery/reader.js";
 import { UserFacingError } from "./utils/errors.js";
 import type { Analysis } from "./analysis/schema.js";
@@ -43,7 +45,7 @@ async function main() {
   if (config.DRY_RUN) {
     console.info("[4/4] DRY_RUN=true のため、LINE には送らず音声も作りません。配信文は次のとおりです。");
     console.info("―".repeat(30));
-    console.info(buildLineText(analysis, settings.reader.url));
+    console.info(buildLineText(analysis, settings.reader.url, lateDeliveryNotice(config.LATE_REASON)));
     console.info("―".repeat(30));
     console.info("出典URL:");
     console.info(JSON.stringify(sourcesByTitle(analysis), null, 1));
@@ -53,7 +55,7 @@ async function main() {
   await writeReaderData(analysis, settings, config.GEMINI_API_KEY);
 
   console.info("[4/4] LINE へ投稿中...");
-  await postToLine(analysis, config, settings.reader.url);
+  await postToLine(analysis, config, settings.reader.url, lateDeliveryNotice(config.LATE_REASON));
 
   console.info("すべての処理が完了しました");
 }
@@ -123,7 +125,9 @@ async function analyzeWithGemini(tweets: RawTweet[], config: Config): Promise<An
 
   if (settings.analysis.twoStage) {
     try {
-      return await analyzeInTwoStages(tweets, config, settings);
+      // 前回の配信と同じ話題を繰り返さないよう、公開中の読み上げページから前回の内容を読む
+      const previous = await loadPreviousBrief(settings);
+      return await analyzeInTwoStages(tweets, config, settings, previous);
     } catch (error: unknown) {
       console.warn("[Gemini] 2段階の分析に失敗しました:", error);
       // 混雑（503 / 429）で力尽きたときは、同じ Gemini でやり直しても時間を使うだけなので簡易版にする。

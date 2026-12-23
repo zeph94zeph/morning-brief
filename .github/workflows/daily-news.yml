@@ -8,6 +8,9 @@ name: Morning Brief
 #   時刻どおりには使えない。主役が動かなかった日のためだけに残す。
 #   05:30 より前に届いて主役の起動が空振りしないよう、予備の時刻は 05:30 より後にする。
 # どちらの起動でも、日本時間の当日分が配信済みなら何もしない（二重配信しない）。
+# 予備が配信したときは、配信文の冒頭に理由（定時の起動がなかった／失敗した）を一言載せる。
+#   起動用の鍵の期限切れや cron-job.org の停止に、その日のうちに気づけるようにするため。
+# 配信できずに終わったときは、LINE に失敗の知らせを送る（notify-failure ジョブ）。
 # 予備が日付をまたぐほど遅れたとき（日本時間 00:00〜05:29 に始まったとき）も何もしない。
 #   2026-12-16 は前日分の予備が 00:07 に始まって深夜に配信し、朝の主役が「配信済み」で空振りした。
 on:
@@ -35,6 +38,8 @@ jobs:
     timeout-minutes: 25
     outputs:
       skip: ${{ steps.guard.outputs.skip }}
+      # LINE への送信まで終わったか（失敗の知らせを送るかどうかの判断に使う）
+      delivered: ${{ steps.brief.outcome == 'success' }}
     steps:
       - name: 日本時間の当日分が配信済みか確認
         id: guard
@@ -66,6 +71,22 @@ jobs:
               fi
             done
           done
+          # ここまで来た予備は、これから配信する。定時の起動（cron-job.org からの手動実行）が
+          # 今日あったかどうかを調べ、配信文に載せる理由を決める。調べられなくても配信は続ける
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
+            if dispatched=$(gh api --paginate -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/daily-news.yml/runs" -f event=workflow_dispatch -f branch="$GITHUB_REF_NAME" -f created=">=$since" -F per_page=100 --jq '.workflow_runs[].created_at'); then
+              reason=no_main_run
+              for created in $dispatched; do
+                if [ "$(TZ=Asia/Tokyo date -d "$created" +%F)" = "$today" ]; then
+                  reason=main_run_failed
+                fi
+              done
+              echo "late_reason=$reason" >> "$GITHUB_OUTPUT"
+              echo "予備の起動で配信します（理由: $reason）。"
+            else
+              echo "定時の起動があったかどうかを確認できませんでした。理由は載せずに配信します。"
+            fi
+          fi
 
       - uses: actions/checkout@v4
         if: steps.guard.outputs.skip != 'true'
@@ -86,10 +107,15 @@ jobs:
         continue-on-error: true
         run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
 
+      # この段の名前（Run npm start）は、上の「配信済みか確認」が成功の目印にしている。name: を付けないこと
       - run: npm start
+        id: brief
         if: steps.guard.outputs.skip != 'true'
+        # 固まったときに、ジョブごと打ち切られる前にこの段を失敗にする（失敗の知らせを送れるように）
+        timeout-minutes: 20
         env:
           USE_RSS: 'true'
+          LATE_REASON: ${{ steps.guard.outputs.late_reason }}
           JINA_API_KEY: ${{ secrets.JINA_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -124,3 +150,27 @@ jobs:
     steps:
       - id: deploy
         uses: actions/deploy-pages@v4
+
+  # 配信できずに終わったことを LINE に知らせる。
+  # LINE への送信まで終わっていた場合（読み上げページの準備だけ失敗した場合）は知らせない。
+  notify-failure:
+    needs: run
+    if: always() && needs.run.result == 'failure' && needs.run.outputs.skip != 'true' && needs.run.outputs.delivered != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+
+      - run: npm ci
+
+      - run: npm run notify-failure
+        env:
+          LINE_CHANNEL_ACCESS_TOKEN: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN }}
+          # routine=定時（cron-job.org） / backup=予備（schedule） / manual=手動
+          FAILED_TRIGGER: ${{ github.event_name == 'schedule' && 'backup' || inputs.source == 'routine' && 'routine' || 'manual' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

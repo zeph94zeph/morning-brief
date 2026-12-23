@@ -101,6 +101,15 @@ export interface Settings {
     charsPerDetail: number;
   };
   /** スマホで読み上げるページ（GitHub Pages） */
+  /** 前回の配信と同じ話題を繰り返さないための設定（Gemini の2段階分析で使う） */
+  previousBrief: {
+    enabled: boolean;
+    /** これより新しい配信は「前回」とみなさない（同じ朝にやり直したとき、今朝の分を外してしまわないため） */
+    minAgeHours: number;
+    /** これより古い配信は使わない（何日も配信が止まっていたとき） */
+    maxAgeHours: number;
+    timeoutMs: number;
+  };
   reader: {
     /** LINE の冒頭に載せるページの URL。空にすると載せない */
     url: string;
@@ -183,6 +192,14 @@ export const settings: Settings = {
   brief: {
     detailsPerItem: 1,
     charsPerDetail: 100,
+  },
+  // 前回の配信は、公開中の読み上げページ（reader.url の brief.json）から読む。
+  // 前回出典にした記事は候補から外し、同じ話題は新しい展開があるときだけ選ばせる
+  previousBrief: {
+    enabled: true,
+    minAgeHours: 6,
+    maxAgeHours: 48,
+    timeoutMs: 10_000,
   },
   reader: {
     // openExternalBrowser=1 で LINE 内ブラウザではなく Chrome などで開く（LINE 内ブラウザは読み上げ不可）

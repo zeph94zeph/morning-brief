@@ -55,6 +55,7 @@ const settings: Settings = {
   },
   rss: { feeds: [] },
   brief: { detailsPerItem: 1, charsPerDetail: 100 },
+  previousBrief: { enabled: false, minAgeHours: 6, maxAgeHours: 48, timeoutMs: 1000 },
   reader: {
     url: "",
     outputDir: "site",
