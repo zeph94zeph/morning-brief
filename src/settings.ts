@@ -80,6 +80,8 @@ export interface Settings {
     fallbackModel: string;
     /** 本命が何回続けて失敗したら予備モデルを試すか */
     switchToFallbackAfter: number;
+    /** 同じく、2段階分析の「選ぶ」段階での回数。選ぶ段階は予備モデルだと質が落ちるので、本命を長めに待つ */
+    switchToFallbackAfterWhenSelecting: number;
     temperature: number;
     maxGeminiAttempts: number;
     geminiRetryDelayMs: number;
@@ -166,6 +168,9 @@ export const settings: Settings = {
     // 2回続けて失敗したら、待たずに別モデルを試す
     fallbackModel: "gemini-2.5-flash-lite",
     switchToFallbackAfter: 2,
+    // ニュースを選ぶ段階だけは3回まで本命を待つ（待ち時間は最大で 30秒 + 60秒）。
+    // 予備モデルが選ぶと、大きなニュース（予算案など）を落とし、カテゴリの決まりも守らなかった（2026-12-23 試運転）
+    switchToFallbackAfterWhenSelecting: 3,
     temperature: 0,
     maxGeminiAttempts: 6,
     geminiRetryDelayMs: 30_000,

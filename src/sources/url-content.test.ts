@@ -48,6 +48,7 @@ const baseSettings: Settings = {
     sourcesPerItem: 2,
     fallbackModel: "",
     switchToFallbackAfter: 2,
+    switchToFallbackAfterWhenSelecting: 3,
     temperature: 0,
     maxGeminiAttempts: 6,
     geminiRetryDelayMs: 30_000,

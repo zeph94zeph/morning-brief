@@ -336,6 +336,45 @@ describe("analyzeInTwoStages", () => {
     ]);
   });
 
+  it("選ぶ段階は本命モデルを3回まで待ち、書く段階は2回で予備モデルに切り替える", async () => {
+    const busy = Object.assign(new Error("overloaded"), { status: 503 });
+    const fast: Settings = {
+      ...settings,
+      analysis: {
+        ...settings.analysis,
+        trendAnalysisModel: "main",
+        fallbackModel: "spare",
+        switchToFallbackAfter: 2,
+        switchToFallbackAfterWhenSelecting: 3,
+        maxGeminiAttempts: 6,
+        geminiRetryDelayMs: 0,
+      },
+    };
+    mockGenerateContent
+      // 選ぶ: 本命が2回失敗しても、3回目も本命
+      .mockRejectedValueOnce(busy)
+      .mockRejectedValueOnce(busy)
+      .mockResolvedValueOnce(
+        reply({ ...emptySelection, world_news: [{ headline: "選んだ", article_ids: [3] }] }),
+      )
+      // 書く: 本命が2回失敗したら予備
+      .mockRejectedValueOnce(busy)
+      .mockRejectedValueOnce(busy)
+      .mockResolvedValueOnce(reply({ items: [], tool_recommendations: [] }));
+    mockFetchBodies.mockResolvedValue(new Map());
+
+    await analyzeInTwoStages(tweets, config, fast);
+
+    expect(mockGenerateContent.mock.calls.map((c) => c[0].model)).toEqual([
+      "main",
+      "main",
+      "main",
+      "main",
+      "main",
+      "spare",
+    ]);
+  });
+
   it("1件も選ばれなければ失敗にする（以前の方式に任せる）", async () => {
     mockGenerateContent.mockResolvedValueOnce(reply(emptySelection));
     await expect(analyzeInTwoStages(tweets, config, settings)).rejects.toThrow(

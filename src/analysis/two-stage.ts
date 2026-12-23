@@ -123,6 +123,11 @@ export async function analyzeInTwoStages(
     ),
     selectionResponseSchema,
     settings,
+    // 選ぶ段階は予備モデルだと質が落ちるので、本命を長めに待つ
+    {
+      ...settings.analysis,
+      switchToFallbackAfter: settings.analysis.switchToFallbackAfterWhenSelecting,
+    },
   );
   const selection = buildSelection(parseJson(SelectionSchema, selectionText), articles);
   if (selection.stories.length === 0) {
@@ -154,6 +159,7 @@ async function generateJson(
   prompt: string,
   responseSchema: Record<string, unknown>,
   settings: Settings,
+  retry: Settings["analysis"] = settings.analysis,
 ): Promise<string> {
   const res = await retryOnTransient(
     (model) =>
@@ -166,7 +172,7 @@ async function generateJson(
           responseSchema,
         },
       }),
-    settings.analysis,
+    retry,
   );
   const finishReason = (res as { candidates?: Array<{ finishReason?: string }> })
     .candidates?.[0]?.finishReason;
