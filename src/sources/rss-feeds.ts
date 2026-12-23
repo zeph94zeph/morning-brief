@@ -153,8 +153,8 @@ function extractTag(block: string, tag: string): string | undefined {
 function extractLink(block: string): string | undefined {
   const hrefPattern = "<link[^>]+href=[\"']([^\"']+)[\"']";
   const href = new RegExp(hrefPattern, "i").exec(block)?.[1];
-  if (href) return href;
-  return extractTag(block, "link");
+  // XML の中では & が &amp; と書かれている。戻さないと URL が変わってしまう
+  return (href ?? extractTag(block, "link"))?.replace(/&amp;/g, "&");
 }
 
 function extractDate(block: string): string | undefined {

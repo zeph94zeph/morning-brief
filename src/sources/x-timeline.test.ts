@@ -9,6 +9,7 @@ const mockConfig: Config = {
   LINE_CHANNEL_ACCESS_TOKEN: "test-token",
   LINE_USER_ID: "U123",
   USE_SAMPLE_DATA: true,
+  DRY_RUN: false,
   USE_RSS: false,
 };
 

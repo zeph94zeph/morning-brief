@@ -10,6 +10,9 @@ Gemini は代替案で、`src/settings.ts` の `claude.enabled` を `false` に�
 GitHub の schedule は 2〜18時間遅れるため 05:30 より後の時刻で予備として残し、日本時間の当日分が配信済みなら何もしない
 （日付をまたいで 00:00〜05:29 に始まった予備も何もしない）。
 Gemini が混雑（503）で2回続けて失敗したら、待たずに予備モデル（`analysis.fallbackModel`）に切り替える。
+Gemini の分析は2段階（`analysis.twoStage`）。全記事の見出しから配信するニュースを選び、選んだ記事だけ本文を読んで書く。
+複数の媒体が報じた話題を優先し、出典は別々の媒体から2つまで付ける（媒体名は `rss.feeds` の `outlet`）。
+ニュースを選ぶ段階だけは、予備モデルだと質が落ちるので本命を3回まで待つ。
 Claude の定時タスクからの起動は、起動の操作が権限チェックで拒否され 2026-12-01 から動かなくなったのでやめた。
 
 ## プロジェクト構造
@@ -24,14 +27,16 @@ src/
 ├── sources/
 │   ├── rss-feeds.ts     # RSS/Atom 並列取得（USE_RSS=true のとき使う既定ルート）
 │   ├── x-timeline.ts    # X API タイムライン取得 + モックルート分岐
-│   └── url-content.ts   # Jina Reader で URL 本文並列取得
+│   ├── article-body.ts  # 選んだ記事の本文を取る（サイトから直接 → だめなら Jina Reader）。Gemini 2段階用
+│   └── url-content.ts   # 分析の前に決まった数の本文を Jina Reader で取る（Claude と、以前の方式の Gemini 用）
 ├── analysis/
 │   ├── claude-analyze.ts # 本命。Claude が本文を読み検索で裏取り → JSON に整形（2段階）
-│   ├── url-summarizer.ts # 代替案（claude.enabled=false）: Gemini Flash で各URL要約
-│   ├── analyze.ts       # 代替案（claude.enabled=false）: Gemini でトレンド分析 + ツールアドバイザー
+│   ├── two-stage.ts     # Gemini（claude.enabled=false）: 見出しで選ぶ → 本文を読む → 書く。いま動いているのはこれ
+│   ├── url-summarizer.ts # 以前の方式の Gemini（analysis.twoStage=false か、2段階が失敗したとき）: 各URL要約
+│   ├── analyze.ts       # 同上: 全記事を一度に渡してトレンド分析 + ツールアドバイザー。リトライ処理もここ
 │   ├── fallback.ts      # AI 分析が失敗したときの記事ベース簡易分析
 │   ├── schema.ts        # zod スキーマ（SSoT）
-│   └── prompts.ts       # プロンプト（Gemini 用2つ + Claude 用2つ）
+│   └── prompts.ts       # プロンプト（Gemini 2段階用2つ + 以前の方式用2つ + Claude 用2つ）
 ├── delivery/
 │   ├── line.ts          # LINE Messaging API broadcast（現在の配信先。冒頭に読み上げページのリンク）
 │   ├── reader.ts        # 読み上げページ用の site/brief.json と brief.mp3（Gemini 音声合成）を書き出す
@@ -52,6 +57,7 @@ src/
 
 ```bash
 USE_RSS=true npm start         # 通常実行（GitHub Actions と同じルート）
+DRY_RUN=true USE_RSS=true npm start # 試運転（LINE に送らず音声も作らず、配信文をログに出す）
 USE_SAMPLE_DATA=true npm start # モックルート（X API / RSS 不要）
 npm start                      # X API ルート（X_* のシークレットが要る）
 npm run check-feeds            # RSS フィードの健康診断（LINE 配信なし・APIキー不要）
@@ -59,11 +65,15 @@ npm test                       # vitest
 npm run typecheck              # tsc --noEmit
 ```
 
+分析まわり（`src/analysis/`・`src/sources/`・`src/settings.ts`）を変えて `claude/**` ブランチに push すると、
+`Preview Brief` ワークフロー（`.github/workflows/preview.yml`）が試運転を走らせる。配信文は実行ログで確認できる。
+Actions の画面から手動でも実行できる。本番のワークフローを手動で走らせると LINE に二重に届くので、確認は試運転で行う。
+
 ## 読む順番
 
 1. `src/main.ts` — 4ステップの全体像
 2. `src/sources/rss-feeds.ts` — ソース元（X ルートを見たいときは `x-timeline.ts`）
-3. `src/analysis/claude-analyze.ts` — 処理（代替案の Gemini は `analyze.ts`）
+3. `src/analysis/two-stage.ts` — 処理（いま動いている Gemini の2段階分析。Claude は `claude-analyze.ts`）
 4. `src/delivery/line.ts` — 届ける先
 5. `src/settings.ts` — 設定を変えたいとき
 
@@ -73,7 +83,7 @@ npm run typecheck              # tsc --noEmit
 
 | シークレット名 | 用途 |
 |---|---|
-| `JINA_API_KEY` | Jina Reader。**401（失効）・402（無料枠切れ）のときは鍵なしで引き直すので、本文取得は止まらない** |
+| `JINA_API_KEY` | Jina Reader。**401（失効）・402（無料枠切れ）のときは鍵なしで引き直すので、本文取得は止まらない**。2段階分析では本文の大半を媒体のサイトから直接取るので、出番は少ない |
 | `ANTHROPIC_API_KEY` | Claude（分析）。**未設定・失敗時はその日だけ記事の見出しだけの簡易版になる** |
 | `GEMINI_API_KEY` | Gemini（代替案。`claude.enabled=false` のときだけ使う。それ以外は未設定でもよい） |
 | `LINE_CHANNEL_ACCESS_TOKEN` | LINE Messaging API のチャネルアクセストークン |

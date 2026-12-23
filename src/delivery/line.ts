@@ -34,6 +34,13 @@ export async function postToLine(
   console.info("LINE broadcast 完了");
 }
 
+/** LINE に送る文章そのもの（試運転でログに出すため） */
+export function buildLineText(analysis: Analysis, readerUrl = ""): string {
+  return buildMessages(analysis, readerUrl)
+    .map((m) => m.text)
+    .join("\n");
+}
+
 function stripUrls(text: string): string {
     return text.replace(/https?:\/\/\S+/g, "").replace(/\s{2,}/g, " ").trim();
 }
