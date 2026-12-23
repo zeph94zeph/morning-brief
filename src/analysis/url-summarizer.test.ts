@@ -52,6 +52,8 @@ const mockSettings: Settings = {
   analysis: {
     urlSummaryModel: "gemini-2.5-flash",
     trendAnalysisModel: "gemini-2.5-pro",
+    fallbackModel: "",
+    switchToFallbackAfter: 2,
     temperature: 0,
     maxGeminiAttempts: 6,
     geminiRetryDelayMs: 30_000,
