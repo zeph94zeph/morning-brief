@@ -1,6 +1,14 @@
 import { z } from "zod";
 import type { Settings } from "../settings.js";
 
+/** 配信済みの AIニュース1件 */
+export interface DeliveredAiItem {
+  deliveredAt: string;
+  title: string;
+  detail: string;
+  sources: string[];
+}
+
 /** 前回の配信で扱ったニュース。同じ話題を翌朝も繰り返さないために使う */
 export interface PreviousBrief {
   /** 前回の配信を作った時刻（ISO 8601） */
@@ -8,6 +16,11 @@ export interface PreviousBrief {
   items: Array<{ title: string; detail: string }>;
   /** 前回の配信で出典にした記事の URL */
   urls: Set<string>;
+  /**
+   * ここ数日に配信した AIニュース（前回の分を含む）。AI の記事は aiLookbackHours 前までさかのぼって選ぶので、
+   * 前回より前に配信したものも覚えておく。items と urls にも入っている
+   */
+  recentAi: DeliveredAiItem[];
 }
 
 // 読み上げページ用の brief.json（src/delivery/reader.ts が書き出す）のうち、ここで使う部分だけ
@@ -18,6 +31,16 @@ const ItemSchema = z.object({
 });
 const BriefFileSchema = z.object({
   generatedAt: z.string(),
+  recentAi: z
+    .array(
+      z.object({
+        deliveredAt: z.string(),
+        title: z.string(),
+        detail: z.string(),
+        sources: z.array(z.string()),
+      }),
+    )
+    .default([]),
   analysis: z.object({
     political_economic_news: z.array(ItemSchema).default([]),
     world_news: z.array(ItemSchema).default([]),
@@ -63,10 +86,25 @@ export async function loadPreviousBrief(
     }
 
     const all = Object.values(file.analysis).flat();
+    // 配信した時点で最大 aiLookbackHours 前までの記事が残るので、その間は覚えておく
+    const keepAfter = now.getTime() - settings.schedule.aiLookbackHours * 3_600_000;
+    const olderAi = file.recentAi.filter((i) => new Date(i.deliveredAt).getTime() >= keepAfter);
     return {
       generatedAt: file.generatedAt,
-      items: all.map((item) => ({ title: item.title, detail: item.details[0] ?? "" })),
-      urls: new Set(all.flatMap((item) => item.sources.map(normalizeUrl))),
+      items: [
+        ...all.map((item) => ({ title: item.title, detail: item.details[0] ?? "" })),
+        ...olderAi.map(({ title, detail }) => ({ title, detail })),
+      ],
+      urls: new Set([...all, ...olderAi].flatMap((item) => item.sources.map(normalizeUrl))),
+      recentAi: [
+        ...file.analysis.ai_news.map((item) => ({
+          deliveredAt: file.generatedAt,
+          title: item.title,
+          detail: item.details[0] ?? "",
+          sources: item.sources,
+        })),
+        ...olderAi,
+      ],
     };
   } catch (error) {
     console.warn("[前回の配信] 読み込めませんでした。重複の確認はせずに続けます。", error);

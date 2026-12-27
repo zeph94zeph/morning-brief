@@ -10,6 +10,20 @@ export interface RssFeed {
   outlet?: string;
   /** ポータルの編集部が選んだ注目記事のフィードなら true。話題の大きさの目安にする */
   editorPicks?: boolean;
+  /**
+   * AI 専門のフィードなら true。schedule.aiLookbackHours 前までの記事を集め、
+   * AIニュースが足りない日の選び足しにも使う
+   */
+  ai?: boolean;
+}
+
+/** カテゴリごとに配信する件数 */
+export interface ItemsPerCategory {
+  world_news: number;
+  political_economic_news: number;
+  ai_news: number;
+  entertainment_news: number;
+  sports_news: number;
 }
 
 export interface ToolAdvisorSettings {
@@ -25,6 +39,8 @@ export type ClaudeEffort = "low" | "medium" | "high" | "xhigh" | "max";
 export interface Settings {
   schedule: {
     lookbackHours: number;
+    /** AI 専門のフィード（rss.feeds の ai: true）だけ、何時間前までの記事を集めるか */
+    aiLookbackHours: number;
     maxTweets: number;
   };
   urlContent: {
@@ -93,8 +109,10 @@ export interface Settings {
     feeds: RssFeed[];
   };
   toolAdvisor: ToolAdvisorSettings;
-  /** 配信文の長さ。各カテゴリ3件はスキーマで固定 */
+  /** 配信文の長さ */
   brief: {
+    /** カテゴリごとの件数。AIニュースは、この件数に届くまで選び足す */
+    itemsPerCategory: ItemsPerCategory;
     /** 1ニュースあたりの詳細の項目数（1〜2） */
     detailsPerItem: number;
     /** 詳細1項目あたりの目安文字数 */
@@ -134,6 +152,9 @@ export interface Settings {
 export const settings: Settings = {
   schedule: {
     lookbackHours: 24,
+    // 週末や年末は AI 専門の媒体の新着がほとんど無く、24時間分だけだと AIニュースが1件の日があった
+    // （2026-12-28 実測）。ほかの分野は24時間で十分に集まる
+    aiLookbackHours: 72,
     maxTweets: 500,
   },
   urlContent: {
@@ -143,7 +164,7 @@ export const settings: Settings = {
     // （Claude に戻すなら36件が目安）
     maxUrls: 12,
     // 2段階分析で本文を取りに行く記事数の上限。
-    // 「選んだニュース15件 × bodiesPerStory ＋ AIツールの材料6件」が最大なので36件あれば足りる
+    // 「選んだニュース13件 × bodiesPerStory ＋ AIツールの材料6件」が最大なので36件あれば足りる
     maxSelectedBodies: 36,
     bodiesPerStory: 2,
     maxBodyChars: 4000,
@@ -190,6 +211,13 @@ export const settings: Settings = {
     geminiRetryDelayMs: 30_000,
   },
   brief: {
+    itemsPerCategory: {
+      world_news: 3,
+      political_economic_news: 3,
+      ai_news: 3,
+      entertainment_news: 2,
+      sports_news: 2,
+    },
     detailsPerItem: 1,
     charsPerDetail: 100,
   },
@@ -276,18 +304,22 @@ export const settings: Settings = {
       { name: "日刊スポーツ 野球",  url: "https://www.nikkansports.com/baseball/atom.xml", outlet: "日刊スポーツ" },
       { name: "日刊スポーツ サッカー", url: "https://www.nikkansports.com/soccer/atom.xml", outlet: "日刊スポーツ" },
       // ── AI 専門メディア ──────────────────────────────────────
-      { name: "TechCrunch AI",    url: "https://techcrunch.com/category/artificial-intelligence/feed/", outlet: "TechCrunch" },
-      { name: "MIT Tech Review",  url: "https://www.technologyreview.com/feed/" },
-      { name: "The Verge AI",     url: "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml", outlet: "The Verge" },
-      { name: "Ars Technica AI",  url: "https://arstechnica.com/ai/feed/", outlet: "Ars Technica" },
-      { name: "ITmedia AI+",      url: "https://rss.itmedia.co.jp/rss/2.0/aiplus.xml", outlet: "ITmedia" },
+      { name: "TechCrunch AI",    url: "https://techcrunch.com/category/artificial-intelligence/feed/", outlet: "TechCrunch", ai: true },
+      { name: "MIT Tech Review",  url: "https://www.technologyreview.com/feed/", ai: true },
+      { name: "The Verge AI",     url: "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml", outlet: "The Verge", ai: true },
+      { name: "Ars Technica AI",  url: "https://arstechnica.com/ai/feed/", outlet: "Ars Technica", ai: true },
+      { name: "The Decoder",      url: "https://the-decoder.com/feed/", ai: true },
+      { name: "WIRED AI",         url: "https://www.wired.com/feed/tag/ai/latest/rss", outlet: "WIRED", ai: true },
+      { name: "The Guardian AI",  url: "https://www.theguardian.com/technology/artificialintelligenceai/rss", outlet: "The Guardian", ai: true },
+      { name: "AI Watch",         url: "https://ai.watch.impress.co.jp/data/rss/1.0/aiw/feed.rdf", ai: true },
+      { name: "ITmedia AI+",      url: "https://rss.itmedia.co.jp/rss/2.0/aiplus.xml", outlet: "ITmedia", ai: true },
       { name: "Publickey",        url: "https://www.publickey1.jp/atom.xml" },
       { name: "Yahoo!ニュース IT", url: "https://news.yahoo.co.jp/rss/topics/it.xml", outlet: "Yahoo!ニュース", editorPicks: true },
       // ── 公式ブログ ───────────────────────────────────────────
-      { name: "OpenAI Blog",      url: "https://openai.com/news/rss.xml", outlet: "OpenAI" },
-      { name: "Google Research",   url: "https://research.google/blog/rss/" },
-      { name: "Hugging Face",     url: "https://huggingface.co/blog/feed.xml" },
-      { name: "Google DeepMind",  url: "https://deepmind.google/blog/rss.xml" },
+      { name: "OpenAI Blog",      url: "https://openai.com/news/rss.xml", outlet: "OpenAI", ai: true },
+      { name: "Google Research",   url: "https://research.google/blog/rss/", ai: true },
+      { name: "Hugging Face",     url: "https://huggingface.co/blog/feed.xml", ai: true },
+      { name: "Google DeepMind",  url: "https://deepmind.google/blog/rss.xml", ai: true },
     ],
   },
   

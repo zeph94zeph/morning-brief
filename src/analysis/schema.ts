@@ -1,5 +1,8 @@
 import { z } from "zod";
 import { zodToJsonSchema } from "zod-to-json-schema";
+import { settings } from "../settings.js";
+
+const LIMITS = settings.brief.itemsPerCategory;
 
 const NewsItemSchema = z.object({
       title: z.string(),
@@ -20,13 +23,13 @@ const ToolRecommendationSchema = z.object({
 export type ToolRecommendation = z.infer<typeof ToolRecommendationSchema>;
 
 export const AnalysisSchema = z.object({
-      political_economic_news: z.array(NewsItemSchema).max(3),
-      world_news: z.array(NewsItemSchema).max(3),
-      ai_news: z.array(NewsItemSchema).max(3),
+      political_economic_news: z.array(NewsItemSchema).max(LIMITS.political_economic_news),
+      world_news: z.array(NewsItemSchema).max(LIMITS.world_news),
+      ai_news: z.array(NewsItemSchema).max(LIMITS.ai_news),
       /** エンタメ（インパクトの大きい順）。古い brief.json / 応答との互換のため既定値は [] */
-      entertainment_news: z.array(NewsItemSchema).max(3).default([]),
+      entertainment_news: z.array(NewsItemSchema).max(LIMITS.entertainment_news).default([]),
       /** スポーツ（インパクトの大きい順）。互換のため既定値は [] */
-      sports_news: z.array(NewsItemSchema).max(3).default([]),
+      sports_news: z.array(NewsItemSchema).max(LIMITS.sports_news).default([]),
       tool_recommendations: z.array(ToolRecommendationSchema).default([]),
 });
 

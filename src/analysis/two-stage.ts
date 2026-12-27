@@ -2,7 +2,7 @@ import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
 import { zodToJsonSchema } from "zod-to-json-schema";
 import type { Analysis } from "./schema.js";
-import { SELECT_PROMPT, WRITE_PROMPT } from "./prompts.js";
+import { AI_TOP_UP_PROMPT, SELECT_PROMPT, WRITE_PROMPT } from "./prompts.js";
 import { buildToolAdvisorContext, retryOnTransient } from "./analyze.js";
 import { detailRule } from "./claude-analyze.js";
 import { fetchArticleBodies } from "../sources/article-body.js";
@@ -26,7 +26,6 @@ type Category = (typeof CATEGORIES)[number];
 /** 「話題の大きい順」に並べるカテゴリ。報じた媒体の数が多いものを上にする */
 const IMPACT_ORDERED: readonly Category[] = ["entertainment_news", "sports_news"];
 
-const STORIES_PER_CATEGORY = 3;
 const MAX_ARTICLES_PER_STORY = 4;
 const MAX_TOOL_ARTICLES = 6;
 
@@ -43,6 +42,8 @@ const SelectionSchema = z.object({
   sports_news: z.array(PickSchema),
   tool_article_ids: z.array(z.number()),
 });
+
+const AiTopUpSchema = SelectionSchema.pick({ ai_news: true });
 
 const DraftSchema = z.object({
   items: z.array(
@@ -66,6 +67,7 @@ const DraftSchema = z.object({
 const toGeminiSchema = (schema: z.ZodTypeAny): Record<string, unknown> =>
   zodToJsonSchema(schema, { target: "openApi3", $refStrategy: "none" }) as Record<string, unknown>;
 const selectionResponseSchema = toGeminiSchema(SelectionSchema);
+const aiTopUpResponseSchema = toGeminiSchema(AiTopUpSchema);
 const draftResponseSchema = toGeminiSchema(DraftSchema);
 
 /** 記事一覧に番号を振ったもの。モデルには URL ではなくこの番号でやり取りさせる（URL の写し間違いを防ぐ） */
@@ -73,6 +75,10 @@ export interface Article {
   id: number;
   outlet: string;
   pick: boolean;
+  /** AI 専門の媒体の記事 */
+  ai: boolean;
+  /** schedule.lookbackHours より前の記事。AIニュースにだけ使う */
+  old: boolean;
   text: string;
   url: string;
 }
@@ -125,7 +131,13 @@ export async function analyzeInTwoStages(
       tool_advisor_context: toolAdvisorContext,
       previous_brief: previousBriefRule(previous),
       json_data: JSON.stringify(
-        articles.map(({ id, outlet, pick, text }) => ({ id, outlet, pick, text })),
+        articles.map(({ id, outlet, pick, old, text }) => ({
+          id,
+          outlet,
+          pick,
+          ...(old ? { old } : {}),
+          text,
+        })),
         null,
         1,
       ),
@@ -138,7 +150,13 @@ export async function analyzeInTwoStages(
       switchToFallbackAfter: settings.analysis.switchToFallbackAfterWhenSelecting,
     },
   );
-  const selection = buildSelection(parseJson(SelectionSchema, selectionText), articles);
+  const selection = await topUpAiNews(
+    ai,
+    buildSelection(parseJson(SelectionSchema, selectionText), articles, settings),
+    articles,
+    settings,
+    previous,
+  );
   if (selection.stories.length === 0) {
     throw new UserFacingError("Gemini が配信するニュースを1件も選びませんでした。");
   }
@@ -163,6 +181,64 @@ export async function analyzeInTwoStages(
     settings,
   );
   return assemble(selection, parseJson(DraftSchema, draftText), settings);
+}
+
+/**
+ * AIニュースが決めた件数に届かないとき、AI 専門の媒体の記事だけを見せて選び足す。
+ * 全記事から選ぶ段階では、ほかの分野の記事に埋もれて少なめに選ばれることがあるため。
+ * 失敗しても、選べた分だけで配信を続ける。
+ */
+async function topUpAiNews(
+  ai: GoogleGenAI,
+  selection: Selection,
+  articles: Article[],
+  settings: Settings,
+  previous?: PreviousBrief,
+): Promise<Selection> {
+  const target = settings.brief.itemsPerCategory.ai_news;
+  const aiCount = selection.stories.filter((s) => s.category === "ai_news").length;
+  const missing = target - aiCount;
+  const used = new Set(selection.stories.flatMap((s) => s.articles.map((a) => a.id)));
+  const candidates = articles.filter((a) => a.ai && !used.has(a.id));
+  if (missing <= 0 || candidates.length === 0) return selection;
+
+  console.info(
+    `→ AIニュースが ${aiCount}件 なので、AI 専門の媒体の記事 ${candidates.length}件 からあと ${missing}件 選びます`,
+  );
+  try {
+    const text = await generateJson(
+      ai,
+      fill(AI_TOP_UP_PROMPT, {
+        count: String(missing),
+        selected: selection.stories.map((s) => `  ・${s.headline}`).join("\n") || "  （なし）",
+        previous_brief: previousBriefRule(previous),
+        json_data: JSON.stringify(
+          candidates.map(({ id, outlet, old, text }) => ({
+            id,
+            outlet,
+            ...(old ? { old } : {}),
+            text,
+          })),
+          null,
+          1,
+        ),
+      }),
+      aiTopUpResponseSchema,
+      settings,
+    );
+    const added = pickStories(
+      "ai_news",
+      parseJson(AiTopUpSchema, text).ai_news,
+      new Map(candidates.map((a) => [a.id, a])),
+      used,
+      missing,
+      aiCount,
+    );
+    return { ...selection, stories: [...selection.stories, ...added] };
+  } catch (error) {
+    console.warn("[Gemini] AIニュースを選び足せませんでした。選べた分だけで続けます。", error);
+    return selection;
+  }
 }
 
 /**
@@ -234,6 +310,7 @@ export function previousBriefRule(previous?: PreviousBrief): string {
 
 /** 記事に番号と媒体名を付ける */
 export function numberArticles(tweets: RawTweet[], settings: Settings): Article[] {
+  const oldBefore = Date.now() - settings.schedule.lookbackHours * 3_600_000;
   const feeds = new Map(settings.rss.feeds.map((f) => [f.name, f]));
   return tweets.map((t, i) => {
     const feed = feeds.get(t.authorId);
@@ -241,6 +318,8 @@ export function numberArticles(tweets: RawTweet[], settings: Settings): Article[
       id: i + 1,
       outlet: feed?.outlet ?? t.authorId,
       pick: feed?.editorPicks ?? false,
+      ai: feed?.ai ?? false,
+      old: new Date(t.createdAt).getTime() < oldBefore,
       text: cleanText(t.quotedText ? `${t.text}\n${t.quotedText}` : t.text),
       url: t.url,
     };
@@ -249,34 +328,27 @@ export function numberArticles(tweets: RawTweet[], settings: Settings): Article[
 
 /**
  * モデルが返した番号を記事に戻し、使えないもの（存在しない番号・すでに別のニュースで使った記事）を除く。
+ * 1日以上前の記事（old）は、AIニュースにだけ使う。
  * エンタメとスポーツは、報じた媒体の数が多い順に並べ直す（同数ならモデルの順のまま）。
  */
 export function buildSelection(
   raw: z.infer<typeof SelectionSchema>,
   articles: Article[],
+  settings: Settings,
 ): Selection {
   const byId = new Map(articles.map((a) => [a.id, a]));
+  const recentById = new Map(articles.filter((a) => !a.old).map((a) => [a.id, a]));
   const used = new Set<number>();
   const stories: Story[] = [];
 
   for (const category of CATEGORIES) {
-    const picked: Story[] = [];
-    for (const pick of raw[category]) {
-      if (picked.length >= STORIES_PER_CATEGORY) break;
-      const found = [...new Set(pick.article_ids)]
-        .map((id) => byId.get(id))
-        .filter((a): a is Article => a !== undefined && !used.has(a.id))
-        .slice(0, MAX_ARTICLES_PER_STORY);
-      if (found.length === 0) continue;
-      found.forEach((a) => used.add(a.id));
-      picked.push({
-        id: `${category}-${picked.length + 1}`,
-        category,
-        headline: pick.headline,
-        articles: differentOutletsFirst(found),
-        outlets: new Set(found.map((a) => a.outlet)).size,
-      });
-    }
+    const picked = pickStories(
+      category,
+      raw[category],
+      category === "ai_news" ? byId : recentById,
+      used,
+      settings.brief.itemsPerCategory[category],
+    );
     if (IMPACT_ORDERED.includes(category)) {
       // Array.prototype.sort は安定ソートなので、媒体数が同じならモデルが付けた順が残る
       picked.sort((a, b) => b.outlets - a.outlets);
@@ -285,11 +357,40 @@ export function buildSelection(
   }
 
   const toolArticles = [...new Set(raw.tool_article_ids)]
-    .map((id) => byId.get(id))
+    .map((id) => recentById.get(id))
     .filter((a): a is Article => a !== undefined)
     .slice(0, MAX_TOOL_ARTICLES);
 
   return { stories, toolArticles };
+}
+
+/** 1カテゴリ分の選択を記事に戻す。使った記事は used に足す。offset はそのカテゴリですでに選んだ件数 */
+function pickStories(
+  category: Category,
+  picks: Array<z.infer<typeof PickSchema>>,
+  byId: Map<number, Article>,
+  used: Set<number>,
+  limit: number,
+  offset = 0,
+): Story[] {
+  const picked: Story[] = [];
+  for (const pick of picks) {
+    if (picked.length >= limit) break;
+    const found = [...new Set(pick.article_ids)]
+      .map((id) => byId.get(id))
+      .filter((a): a is Article => a !== undefined && !used.has(a.id))
+      .slice(0, MAX_ARTICLES_PER_STORY);
+    if (found.length === 0) continue;
+    found.forEach((a) => used.add(a.id));
+    picked.push({
+      id: `${category}-${offset + picked.length + 1}`,
+      category,
+      headline: pick.headline,
+      articles: differentOutletsFirst(found),
+      outlets: new Set(found.map((a) => a.outlet)).size,
+    });
+  }
+  return picked;
 }
 
 /** 媒体ごとに最初の1本を前に寄せる（本文を読む記事・出典に、別々の媒体が選ばれるようにする） */

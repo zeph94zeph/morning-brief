@@ -76,6 +76,14 @@ describe("writeReaderData", () => {
     expect(call.config.responseModalities).toEqual(["AUDIO"]);
   });
 
+  it("配信済みの AIニュースを brief.json に引き継ぐ", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "reader-"));
+    const recentAi = [{ deliveredAt: "2026-12-27T20:12:00.000Z", title: "t", detail: "d", sources: ["u"] }];
+    await writeReaderData(analysis, await settingsIn(dir, false), "key", recentAi);
+    const json = JSON.parse(await readFile(join(dir, "brief.json"), "utf8"));
+    expect(json.recentAi).toEqual(recentAi);
+  });
+
   it("ffmpeg が無いときは WAV で保存する", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     mockGenerate.mockResolvedValue(audioResponse);

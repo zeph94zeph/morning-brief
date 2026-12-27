@@ -10,7 +10,7 @@ import { settings } from "./settings.js";
 import { fetchHomeTimeline } from "./sources/x-timeline.js";
 import { fetchRssFeeds } from "./sources/rss-feeds.js";
 import { fetchUrlContents } from "./sources/url-content.js";
-import { loadPreviousBrief } from "./sources/previous-brief.js";
+import { loadPreviousBrief, type PreviousBrief } from "./sources/previous-brief.js";
 import { summarizeUrls } from "./analysis/url-summarizer.js";
 import { analyzeWithClaude } from "./analysis/claude-analyze.js";
 import { analyzeTrends } from "./analysis/analyze.js";
@@ -38,9 +38,14 @@ async function main() {
 
   // 分析は Claude だけで行い、失敗したら記事ベースの簡易版を届ける（Gemini には自動で切り替えない）。
   // Gemini は代替案。src/settings.ts の claude.enabled を false にしたときだけ使う。
+  // 2段階分析では、前回の配信と同じ話題を繰り返さないよう、公開中の読み上げページから前回の内容を読む。
+  const previous =
+    !settings.claude.enabled && settings.analysis.twoStage
+      ? await loadPreviousBrief(settings)
+      : undefined;
   const analysis = settings.claude.enabled
     ? await analyzeWithClaudeOrSimple(tweets, await fetchBodiesUpFront(tweets, config), config)
-    : await analyzeWithGemini(tweets, config);
+    : await analyzeWithGemini(tweets, config, previous);
 
   if (config.DRY_RUN) {
     console.info("[4/4] DRY_RUN=true のため、LINE には送らず音声も作りません。配信文は次のとおりです。");
@@ -52,7 +57,7 @@ async function main() {
     return;
   }
 
-  await writeReaderData(analysis, settings, config.GEMINI_API_KEY);
+  await writeReaderData(analysis, settings, config.GEMINI_API_KEY, previous?.recentAi);
 
   console.info("[4/4] LINE へ投稿中...");
   await postToLine(analysis, config, settings.reader.url, lateDeliveryNotice(config.LATE_REASON));
@@ -115,7 +120,11 @@ async function analyzeWithClaudeOrSimple(
 }
 
 /** 代替案。settings.claude.enabled=false のときだけ使う */
-async function analyzeWithGemini(tweets: RawTweet[], config: Config): Promise<Analysis> {
+async function analyzeWithGemini(
+  tweets: RawTweet[],
+  config: Config,
+  previous?: PreviousBrief,
+): Promise<Analysis> {
   console.info("[3/4] settings.claude.enabled=false のため Gemini（代替案）で分析します");
   if (!config.GEMINI_API_KEY) {
     throw new UserFacingError(
@@ -125,8 +134,6 @@ async function analyzeWithGemini(tweets: RawTweet[], config: Config): Promise<An
 
   if (settings.analysis.twoStage) {
     try {
-      // 前回の配信と同じ話題を繰り返さないよう、公開中の読み上げページから前回の内容を読む
-      const previous = await loadPreviousBrief(settings);
       return await analyzeInTwoStages(tweets, config, settings, previous);
     } catch (error: unknown) {
       console.warn("[Gemini] 2段階の分析に失敗しました:", error);

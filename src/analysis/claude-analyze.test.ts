@@ -14,7 +14,7 @@ vi.mock("@anthropic-ai/sdk", () => ({
 const { analyzeWithClaude, buildResearchPrompt } = await import("./claude-analyze.js");
 
 const settings: Settings = {
-  schedule: { lookbackHours: 24, maxTweets: 100 },
+  schedule: { lookbackHours: 24, aiLookbackHours: 72, maxTweets: 100 },
   urlContent: {
     enabled: true,
     maxUrls: 36,
@@ -54,7 +54,7 @@ const settings: Settings = {
     geminiRetryDelayMs: 0,
   },
   rss: { feeds: [] },
-  brief: { detailsPerItem: 1, charsPerDetail: 100 },
+  brief: { itemsPerCategory: { world_news: 3, political_economic_news: 3, ai_news: 3, entertainment_news: 2, sports_news: 2 }, detailsPerItem: 1, charsPerDetail: 100 },
   previousBrief: { enabled: false, minAgeHours: 6, maxAgeHours: 48, timeoutMs: 1000 },
   reader: {
     url: "",

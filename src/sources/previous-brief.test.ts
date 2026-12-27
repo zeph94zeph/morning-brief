@@ -52,6 +52,28 @@ describe("loadPreviousBrief", () => {
     ]);
   });
 
+  it("数日前に配信した AIニュースも覚えておき、古くなったら忘れる", async () => {
+    const recent = (title: string, deliveredAt: string) => ({
+      deliveredAt, title, detail: "d", sources: [`https://example.com/${title}`],
+    });
+    const file = briefFile("2026-12-23T05:12:00+09:00");
+    stubBrief({
+      ...file,
+      analysis: { ...file.analysis, ai_news: [{ title: "昨日", details: ["d"], sources: ["https://example.com/y"] }] },
+      recentAi: [
+        recent("two", "2026-12-22T05:12:00+09:00"),
+        recent("old", "2026-12-20T05:12:00+09:00"),
+      ],
+    });
+
+    const previous = await loadPreviousBrief(settings, now);
+
+    expect(previous?.recentAi.map((i) => i.title)).toEqual(["昨日", "two"]);
+    expect(previous?.items.map((i) => i.title)).toContain("two");
+    expect(previous?.urls.has("https://example.com/two")).toBe(true);
+    expect(previous?.urls.has("https://example.com/old")).toBe(false);
+  });
+
   it("同じ朝にやり直したとき（minAgeHours より新しい）は使わない", async () => {
     stubBrief(briefFile("2026-12-24T05:00:00+09:00"));
     expect(await loadPreviousBrief(settings, now)).toBeUndefined();

@@ -6,12 +6,13 @@ import type { RawTweet } from "../types.js";
  * Node.js 22 ネイティブ fetch のみ使用（外部ライブラリ不要）。
  */
 export async function fetchRssFeeds(settings: Settings): Promise<RawTweet[]> {
-  const cutoff = new Date(
-    Date.now() - settings.schedule.lookbackHours * 60 * 60 * 1000,
-  );
+  const { lookbackHours, aiLookbackHours } = settings.schedule;
+  const hoursAgo = (hours: number) => new Date(Date.now() - hours * 60 * 60 * 1000);
 
   const results = await Promise.allSettled(
-    settings.rss.feeds.map((feed) => checkFeed(feed, cutoff)),
+    settings.rss.feeds.map((feed) =>
+      checkFeed(feed, hoursAgo(feed.ai ? aiLookbackHours : lookbackHours)),
+    ),
   );
 
   const allItems: RawTweet[] = [];
