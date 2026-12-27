@@ -151,6 +151,7 @@ async function format(
     return AnalysisSchema.parse(
       clampCounts(
         JSON.parse(collectText(msg)),
+        settings.brief.itemsPerCategory,
         settings.brief.detailsPerItem,
         settings.toolAdvisor.maxRecommendations,
       ),
@@ -220,12 +221,17 @@ function findBodies(tweet: RawTweet, urlContents: Map<string, string>): string[]
  * 構造化出力では件数の上限を指定できないため、多すぎた分はここで切る。
  * 1件多いだけで Gemini に落ちるのはもったいない。
  */
-function clampCounts(raw: unknown, maxDetails: number, maxTools: number): unknown {
+function clampCounts(
+  raw: unknown,
+  limits: Settings["brief"]["itemsPerCategory"],
+  maxDetails: number,
+  maxTools: number,
+): unknown {
   const data = raw as Record<string, unknown>;
-  for (const key of ["political_economic_news", "world_news", "ai_news", "entertainment_news", "sports_news"]) {
+  for (const [key, limit] of Object.entries(limits)) {
     const items = data[key];
     if (!Array.isArray(items)) continue;
-    data[key] = items.slice(0, 3).map((item: Record<string, unknown>) => ({
+    data[key] = items.slice(0, limit).map((item: Record<string, unknown>) => ({
       ...item,
       details: Array.isArray(item.details) ? item.details.slice(0, maxDetails) : item.details,
     }));

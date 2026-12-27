@@ -44,18 +44,20 @@ const settings: Settings = {
       { name: "Yahoo!ニュース エンタメ", url: "https://example.com/y", outlet: "Yahoo!ニュース", editorPicks: true },
       { name: "日刊スポーツ 芸能", url: "https://example.com/n", outlet: "日刊スポーツ" },
       { name: "時事通信", url: "https://example.com/j" },
+      { name: "AI専門A", url: "https://example.com/ai1", ai: true },
+      { name: "AI専門B", url: "https://example.com/ai2", ai: true },
     ],
   },
   analysis: { ...baseSettings.analysis, maxGeminiAttempts: 1, sourcesPerItem: 2 },
   urlContent: { ...baseSettings.urlContent, bodiesPerStory: 2, maxBodyChars: 10 },
-  brief: { detailsPerItem: 1, charsPerDetail: 100 },
+  brief: { itemsPerCategory: { world_news: 3, political_economic_news: 3, ai_news: 3, entertainment_news: 2, sports_news: 2 }, detailsPerItem: 1, charsPerDetail: 100 },
   toolAdvisor: { ...baseSettings.toolAdvisor, maxRecommendations: 2 },
 };
 
-const tweet = (authorId: string, n: number): RawTweet => ({
+const tweet = (authorId: string, n: number, hoursAgo = 1): RawTweet => ({
   authorId,
   text: `記事${n}の見出し\n記事${n}の冒頭`,
-  createdAt: "2026-12-23T00:00:00.000Z",
+  createdAt: new Date(Date.now() - hoursAgo * 3_600_000).toISOString(),
   url: `https://example.com/a/${n}`,
 });
 
@@ -105,6 +107,7 @@ describe("前回の配信と重ならないようにする", () => {
     ],
     // 記事3は前回出典にした（&amp; が残っていた頃の形でも同じ記事とみなす）
     urls: new Set(["https://example.com/a/3"]),
+    recentAi: [],
   };
 
   it("前回出典にした記事を候補から外す", () => {
@@ -188,6 +191,7 @@ describe("buildSelection", () => {
         ],
       },
       articles,
+      settings,
     );
     expect(stories.map((s) => s.headline)).toEqual(["実在"]);
     expect(stories[0]!.articles.map((a) => a.id)).toEqual([1, 2]);
@@ -203,6 +207,7 @@ describe("buildSelection", () => {
         entertainment_news: [{ headline: "エンタメ側", article_ids: [4] }],
       },
       articles,
+      settings,
     );
     expect(stories.map((s) => [s.category, s.articles.map((a) => a.id)])).toEqual([
       ["entertainment_news", [4]],
@@ -210,13 +215,42 @@ describe("buildSelection", () => {
     ]);
   });
 
-  it("1カテゴリ3件まで", () => {
+  it("エンタメとスポーツは2件まで（件数は settings.brief.itemsPerCategory）", () => {
+    const picks = [4, 5, 6].map((id) => ({ headline: `n${id}`, article_ids: [id] }));
+    const { stories } = buildSelection(
+      { ...emptySelection, entertainment_news: picks },
+      articles,
+      settings,
+    );
+    expect(stories).toHaveLength(2);
+    const sports = buildSelection({ ...emptySelection, sports_news: picks }, articles, settings);
+    expect(sports.stories).toHaveLength(2);
+  });
+
+  it("1日以上前の記事は、AIニュースにだけ使う", () => {
+    const mixed = numberArticles([tweet("AI専門A", 1, 48), tweet("AI専門B", 2, 1)], settings);
+    expect(mixed.map((a) => [a.ai, a.old])).toEqual([[true, true], [true, false]]);
+    const pick = [{ headline: "x", article_ids: [1] }];
+    expect(
+      buildSelection({ ...emptySelection, ai_news: pick }, mixed, settings).stories,
+    ).toHaveLength(1);
+    const other = buildSelection(
+      { ...emptySelection, world_news: pick, tool_article_ids: [1, 2] },
+      mixed,
+      settings,
+    );
+    expect(other.stories).toEqual([]);
+    expect(other.toolArticles.map((a) => a.id)).toEqual([2]);
+  });
+
+  it("日本の政治・経済は3件まで", () => {
     const { stories } = buildSelection(
       {
         ...emptySelection,
         political_economic_news: [1, 2, 3, 7].map((id) => ({ headline: `n${id}`, article_ids: [id] })),
       },
       articles,
+      settings,
     );
     expect(stories).toHaveLength(3);
   });
@@ -228,12 +262,12 @@ describe("buildSelection", () => {
         entertainment_news: [
           { headline: "1社だけA", article_ids: [6] },
           { headline: "2社", article_ids: [4, 5] },
-          { headline: "1社だけB", article_ids: [8] },
         ],
       },
       articles,
+      settings,
     );
-    expect(stories.map((s) => s.headline)).toEqual(["2社", "1社だけA", "1社だけB"]);
+    expect(stories.map((s) => s.headline)).toEqual(["2社", "1社だけA"]);
   });
 
   it("日本の政治・経済はモデルの順のまま（媒体数で並べ直さない）", () => {
@@ -246,6 +280,7 @@ describe("buildSelection", () => {
         ],
       },
       articles,
+      settings,
     );
     expect(stories.map((s) => s.headline)).toEqual(["1社", "2社"]);
   });
@@ -254,6 +289,7 @@ describe("buildSelection", () => {
     const { stories } = buildSelection(
       { ...emptySelection, political_economic_news: [{ headline: "x", article_ids: [1, 7, 2] }] },
       articles,
+      settings,
     );
     // 1 と 7 はどちらも NHK。本文を読む2本・出典の2本が NHK と時事になるよう 2 を前に出す
     expect(stories[0]!.articles.map((a) => a.id)).toEqual([1, 2, 7]);
@@ -269,6 +305,7 @@ describe("bodyUrls", () => {
         tool_article_ids: [3],
       },
       articles,
+      settings,
     );
     expect(bodyUrls(selection, settings)).toEqual([
       "https://example.com/a/1",
@@ -289,6 +326,7 @@ describe("assemble", () => {
       tool_article_ids: [4, 5],
     },
     articles,
+    settings,
   );
 
   it("出典は選んだ記事から付け、別々の媒体を sourcesPerItem 件まで", () => {
@@ -452,5 +490,58 @@ describe("analyzeInTwoStages", () => {
     await expect(analyzeInTwoStages(tweets, config, settings)).rejects.toThrow(
       "パースできませんでした",
     );
+  });
+});
+
+describe("AIニュースの選び足し", () => {
+  const aiTweets = [
+    tweet("NHK 政治", 1),
+    tweet("AI専門A", 2),
+    tweet("AI専門B", 3, 30),
+    tweet("AI専門A", 4, 50),
+    tweet("AI専門B", 5, 60),
+  ];
+  const reply = (value: unknown) => ({ text: JSON.stringify(value) });
+  const written = reply({ items: [], tool_recommendations: [] });
+  const ai = (...ids: number[]) => ids.map((id) => ({ headline: `AI${id}`, article_ids: [id] }));
+
+  beforeEach(() => mockFetchBodies.mockResolvedValue(new Map()));
+
+  it("3件に届かなければ、AI 専門の媒体の残りの記事だけを見せて足りない分を選ぶ", async () => {
+    mockGenerateContent
+      .mockResolvedValueOnce(reply({ ...emptySelection, ai_news: ai(2) }))
+      // 1件多い・すでに使った記事を返しても、足りない分だけ使う
+      .mockResolvedValueOnce(reply({ ai_news: ai(2, 3, 4, 5) }))
+      .mockResolvedValueOnce(written);
+
+    const analysis = await analyzeInTwoStages(aiTweets, config, settings);
+
+    expect(analysis.ai_news.map((n) => n.title)).toEqual(["AI2", "AI3", "AI4"]);
+    const prompt = mockGenerateContent.mock.calls[1]![0].contents as string;
+    expect(prompt).toContain("あと2件");
+    expect(prompt).toContain("・AI2");
+    expect(prompt).toContain("記事3の見出し");
+    expect(prompt).not.toContain("記事1の見出し");
+    expect(prompt).not.toContain("記事2の見出し");
+    // 書く段階の story_id が重ならない
+    const writePrompt = mockGenerateContent.mock.calls[2]![0].contents as string;
+    expect(writePrompt.match(/ai_news-\d/g)).toEqual(["ai_news-1", "ai_news-2", "ai_news-3"]);
+  });
+
+  it("3件そろっていれば選び足さない", async () => {
+    mockGenerateContent
+      .mockResolvedValueOnce(reply({ ...emptySelection, ai_news: ai(2, 3, 4) }))
+      .mockResolvedValueOnce(written);
+    await analyzeInTwoStages(aiTweets, config, settings);
+    expect(mockGenerateContent).toHaveBeenCalledTimes(2);
+  });
+
+  it("選び足しに失敗しても、選べた分で続ける", async () => {
+    mockGenerateContent
+      .mockResolvedValueOnce(reply({ ...emptySelection, ai_news: ai(2) }))
+      .mockResolvedValueOnce({ text: "not json" })
+      .mockResolvedValueOnce(written);
+    const analysis = await analyzeInTwoStages(aiTweets, config, settings);
+    expect(analysis.ai_news).toHaveLength(1);
   });
 });

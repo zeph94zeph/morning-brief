@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { GoogleGenAI, Modality } from "@google/genai";
 import type { Analysis } from "../analysis/schema.js";
 import type { Settings } from "../settings.js";
+import type { DeliveredAiItem } from "../sources/previous-brief.js";
 
 // Gemini の音声合成が返す音声の形式（16bit・モノラル・24kHz の生 PCM）
 const PCM_SAMPLE_RATE = 24_000;
@@ -22,11 +23,13 @@ const SECTIONS = [
  * GitHub Actions がこのフォルダを GitHub Pages として公開する。
  * 音声づくりに失敗しても brief.json は書き出し、配信は止めない
  * （ページは端末の読み上げ機能で動く）。
+ * recentAi は今回より前に配信した AIニュース。翌朝に同じ話題を選ばないよう、brief.json に書いて引き継ぐ。
  */
 export async function writeReaderData(
   analysis: Analysis,
   settings: Settings,
   geminiApiKey: string | undefined,
+  recentAi: DeliveredAiItem[] = [],
 ): Promise<void> {
   const dir = settings.reader.outputDir;
   await mkdir(dir, { recursive: true });
@@ -45,7 +48,7 @@ export async function writeReaderData(
 
   await writeFile(
     join(dir, "brief.json"),
-    JSON.stringify({ generatedAt: new Date().toISOString(), audio, analysis }),
+    JSON.stringify({ generatedAt: new Date().toISOString(), audio, analysis, recentAi }),
   );
   console.info(`→ 読み上げページ用に ${join(dir, "brief.json")} を書き出しました`);
 }

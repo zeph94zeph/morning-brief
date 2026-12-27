@@ -1,9 +1,11 @@
 import type { Analysis } from "./schema.js";
 import type { EnrichedTweet } from "../types.js";
+import { settings } from "../settings.js";
 
 const AI_SOURCE_PATTERNS = [
   /ai/i,
   /techcrunch/i,
+  /decoder/i,
   /publickey/i,
   /mit/i,
   /openai/i,
@@ -38,7 +40,7 @@ export function buildFallbackAnalysis(
 
   for (const tweet of tweets) {
     const bucket = selectBucket(tweet.authorId);
-    if (analysis[bucket].length >= 3) continue;
+    if (analysis[bucket].length >= settings.brief.itemsPerCategory[bucket]) continue;
 
     const { title, detail } = splitTitleAndDetail(tweet.enrichedText);
     analysis[bucket].push({
