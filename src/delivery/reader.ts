@@ -30,6 +30,8 @@ export async function writeReaderData(
   settings: Settings,
   geminiApiKey: string | undefined,
   recentAi: DeliveredAiItem[] = [],
+  /** 配信が遅れた理由など。アプリの冒頭と通知に載せる */
+  notice = "",
 ): Promise<void> {
   const dir = settings.reader.outputDir;
   await mkdir(dir, { recursive: true });
@@ -48,7 +50,7 @@ export async function writeReaderData(
 
   await writeFile(
     join(dir, "brief.json"),
-    JSON.stringify({ generatedAt: new Date().toISOString(), audio, analysis, recentAi }),
+    JSON.stringify({ generatedAt: new Date().toISOString(), audio, notice, analysis, recentAi }),
   );
   console.info(`→ 読み上げページ用に ${join(dir, "brief.json")} を書き出しました`);
 }

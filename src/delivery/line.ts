@@ -12,7 +12,7 @@ const MAX_MESSAGE_CHARS = 4900;
  */
 export async function postToLine(
   analysis: Analysis,
-  config: Config,
+  config: Pick<Config, "LINE_CHANNEL_ACCESS_TOKEN">,
   readerUrl = "",
   notice = "",
 ): Promise<void> {

@@ -17,6 +17,8 @@ import { analyzeTrends } from "./analysis/analyze.js";
 import { analyzeInTwoStages } from "./analysis/two-stage.js";
 import { buildFallbackAnalysis } from "./analysis/fallback.js";
 import { buildLineText, postToLine } from "./delivery/line.js";
+import { writeArchive } from "./delivery/archive.js";
+import { deliversByApp, parsePushTargets } from "./delivery/push.js";
 import { lateDeliveryNotice } from "./delivery/notices.js";
 import { writeReaderData } from "./delivery/reader.js";
 import { UserFacingError } from "./utils/errors.js";
@@ -57,10 +59,17 @@ async function main() {
     return;
   }
 
-  await writeReaderData(analysis, settings, config.GEMINI_API_KEY, previous?.recentAi);
+  const notice = lateDeliveryNotice(config.LATE_REASON);
+  await writeReaderData(analysis, settings, config.GEMINI_API_KEY, previous?.recentAi, notice);
+  await writeArchive(analysis, settings);
 
-  console.info("[4/4] LINE へ投稿中...");
-  await postToLine(analysis, config, settings.reader.url, lateDeliveryNotice(config.LATE_REASON));
+  // アプリの通知は、ページの公開が終わってから送る（src/notify-app.ts。ワークフローが呼ぶ）
+  if (deliversByApp(parsePushTargets(config.PUSH_TARGETS), settings)) {
+    console.info("[4/4] アプリの通知で届けるため、LINE には送りません。");
+  } else {
+    console.info("[4/4] LINE へ投稿中...");
+    await postToLine(analysis, config, settings.reader.url, notice);
+  }
 
   console.info("すべての処理が完了しました");
 }

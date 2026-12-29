@@ -11,6 +11,8 @@ name: Morning Brief
 # 予備が配信したときは、配信文の冒頭に理由（定時の起動がなかった／失敗した）を一言載せる。
 #   起動用の鍵の期限切れや cron-job.org の停止に、その日のうちに気づけるようにするため。
 # 配信できずに終わったときは、LINE に失敗の知らせを送る（notify-failure ジョブ）。
+# 届け方：アプリの通知を受け取る端末（シークレット PUSH_TARGETS）が登録されていれば、
+#   ページの公開後にアプリへ通知し、LINE には送らない。登録が無い・通知できない日は LINE で届ける。
 # 長く放置しても GitHub に自動で止められないよう、毎回このワークフローを「有効」にし直す（keepalive ジョブ）。
 # 予備が日付をまたぐほど遅れたとき（日本時間 00:00〜05:29 に始まったとき）も何もしない。
 #   2026-12-16 は前日分の予備が 00:07 に始まって深夜に配信し、朝の主役が「配信済み」で空振りした。
@@ -39,8 +41,10 @@ jobs:
     timeout-minutes: 25
     outputs:
       skip: ${{ steps.guard.outputs.skip }}
-      # LINE への送信まで終わったか（失敗の知らせを送るかどうかの判断に使う）
+      # 配信文づくり（端末の登録が無ければ LINE への送信も）まで終わったか（失敗の知らせを送るかどうかの判断に使う）
       delivered: ${{ steps.brief.outcome == 'success' }}
+      # アプリの通知を受け取る端末が登録されているか
+      app: ${{ secrets.PUSH_TARGETS != '' || secrets.PUSH_TARGETS_2 != '' }}
     steps:
       - name: 日本時間の当日分が配信済みか確認
         id: guard
@@ -122,19 +126,31 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           LINE_CHANNEL_ACCESS_TOKEN: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN }}
           LINE_USER_ID: ${{ secrets.LINE_USER_ID }}
+          # アプリの通知を受け取る端末。1台でもあれば、この段では LINE に送らない
+          PUSH_TARGETS: |
+            ${{ secrets.PUSH_TARGETS }}
+            ${{ secrets.PUSH_TARGETS_2 }}
 
-      # 読み上げページ（web/index.html + 当日の brief.json）を Pages 用にまとめる
-      - name: 読み上げページを用意
+      # notify-app ジョブが通知の文面を作るために使う
+      - uses: actions/upload-artifact@v4
         if: steps.guard.outputs.skip != 'true'
-        run: cp web/index.html site/
+        with:
+          name: brief
+          path: site/brief.json
+          retention-days: 7
+
+      # アプリ（web/ + 当日の brief.json・過去分の archive.json）を Pages 用にまとめる
+      - name: アプリのページを用意
+        if: steps.guard.outputs.skip != 'true'
+        run: cp -r web/. site/
 
       - uses: actions/upload-pages-artifact@v3
         if: steps.guard.outputs.skip != 'true'
         with:
           path: site
 
-  # 読み上げページを GitHub Pages に公開する。
-  # LINE への配信は終わっているので、ここが失敗しても実行全体は成功のままにする
+  # アプリのページを GitHub Pages に公開する。
+  # 公開できなくても notify-app が LINE で届けるので、ここが失敗しても実行全体は成功のままにする
   # （失敗扱いになると、予備の schedule が「未配信」と判断して二重配信してしまう）。
   publish:
     needs: run
@@ -148,9 +164,42 @@ jobs:
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
+    outputs:
+      published: ${{ steps.deploy.outcome == 'success' }}
     steps:
       - id: deploy
         uses: actions/deploy-pages@v4
+
+  # アプリに朝の通知を送る。公開より先に送ると、開いても前日の内容が出るので publish のあとに動かす。
+  # 1台にも送れなかったとき・公開できなかったときは、代わりに LINE で全文を届ける。
+  # 端末が登録されていなければ（PUSH_TARGETS が空なら）何もしない。
+  notify-app:
+    needs: [run, publish]
+    if: always() && needs.run.outputs.skip != 'true' && needs.run.outputs.delivered == 'true' && needs.run.outputs.app == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+
+      - run: npm ci
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: brief
+          path: site
+
+      - run: npm run notify-app
+        env:
+          PUBLISHED: ${{ needs.publish.outputs.published == 'true' }}
+          PUSH_TARGETS: |
+            ${{ secrets.PUSH_TARGETS }}
+            ${{ secrets.PUSH_TARGETS_2 }}
+          LINE_CHANNEL_ACCESS_TOKEN: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN }}
 
   # このワークフローが GitHub に自動で止められないようにする。
   # GitHub は、公開リポジトリが 60日間更新されないと、定時実行（schedule）のあるワークフローを無効にする。
@@ -168,11 +217,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/daily-news.yml/enable"
 
-  # 配信できずに終わったことを LINE に知らせる。
-  # LINE への送信まで終わっていた場合（読み上げページの準備だけ失敗した場合）は知らせない。
+  # 配信できずに終わったことを知らせる（アプリに送り、送れなければ LINE に送る）。
+  # 配信文づくりまで終わっていた場合（ページの準備だけ失敗した場合）は、notify-app が届けるので知らせない。
+  # その notify-app が失敗したときは、何も届いていないので知らせる。
   notify-failure:
-    needs: run
-    if: always() && needs.run.result == 'failure' && needs.run.outputs.skip != 'true' && needs.run.outputs.delivered != 'true'
+    needs: [run, notify-app]
+    if: always() && ((needs.run.result == 'failure' && needs.run.outputs.skip != 'true' && needs.run.outputs.delivered != 'true') || needs.notify-app.result == 'failure')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -188,6 +238,9 @@ jobs:
       - run: npm run notify-failure
         env:
           LINE_CHANNEL_ACCESS_TOKEN: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN }}
-          # routine=定時（cron-job.org） / backup=予備（schedule） / manual=手動
-          FAILED_TRIGGER: ${{ github.event_name == 'schedule' && 'backup' || inputs.source == 'routine' && 'routine' || 'manual' }}
+          PUSH_TARGETS: |
+            ${{ secrets.PUSH_TARGETS }}
+            ${{ secrets.PUSH_TARGETS_2 }}
+          # app=アプリの通知 / routine=定時（cron-job.org） / backup=予備（schedule） / manual=手動
+          FAILED_TRIGGER: ${{ needs.notify-app.result == 'failure' && 'app' || github.event_name == 'schedule' && 'backup' || inputs.source == 'routine' && 'routine' || 'manual' }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

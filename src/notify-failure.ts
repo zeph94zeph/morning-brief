@@ -1,9 +1,11 @@
-// 配信できなかったことを LINE に知らせる（npm run notify-failure）。
+// 配信できなかったことを知らせる（npm run notify-failure）。アプリに送れなければ LINE に送る。
 // GitHub Actions の配信ジョブが失敗したときだけ、ワークフローから呼ばれる。
 
 import { loadNotifyConfig } from "./config.js";
 import { broadcastText } from "./delivery/line.js";
 import { failureNotice } from "./delivery/notices.js";
+import { parsePushTargets, sendPush } from "./delivery/push.js";
+import { settings } from "./settings.js";
 import { UserFacingError } from "./utils/errors.js";
 
 async function main() {
@@ -13,6 +15,16 @@ async function main() {
   if (config.DRY_RUN) {
     console.info("DRY_RUN=true のため、LINE には送りません。送る文面は次のとおりです。");
     console.info(text);
+    return;
+  }
+  const { sent, failures } = await sendPush(
+    parsePushTargets(config.PUSH_TARGETS),
+    { title: "モーニングブリーフ", body: text.split("\n").slice(1).join("\n"), url: config.RUN_URL },
+    settings,
+  );
+  for (const failure of failures) console.warn(`[通知] ${failure}`);
+  if (sent > 0) {
+    console.info(`失敗の知らせをアプリに送りました（${sent}台）`);
     return;
   }
   if (!config.LINE_CHANNEL_ACCESS_TOKEN) {

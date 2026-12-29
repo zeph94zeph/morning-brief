@@ -1,7 +1,9 @@
 # AIニュース（Morning Brief）
 
 RSSフィード（既定）またはXのホームタイムラインから24時間以内のニュースを収集し、
-Claude が記事本文を読みウェブ検索で裏付けを取って分析し、LINEに配信する自動配信ツール。
+Claude が記事本文を読みウェブ検索で裏付けを取って分析し、スマホのアプリ（ホーム画面に追加するウェブページ）に届ける自動配信ツール。
+通知を受け取る端末（シークレット `PUSH_TARGETS`）が登録されていればアプリに通知し、LINE には送らない。
+登録が無い・1台にも送れない・ページを公開できない日だけ LINE で全文を届ける（`delivery.line`。詳しくは `docs/app.md`）。
 分析は Claude だけで行い、失敗した日は記事ベースの簡易版を配信する（Gemini には自動で切り替えない）。
 Gemini は代替案で、`src/settings.ts` の `claude.enabled` を `false` にしたときだけ使う。
 **2026-11-20 に Claude の無料クレジットが切れるため、現在は `claude.enabled=false`（Gemini で運用中）。**
@@ -19,7 +21,7 @@ AIニュースが件数に届かない日は、その媒体の記事だけから
 さかのぼる分、配信済みの AIニュースは `brief.json` の `recentAi` で数日分引き継いで、繰り返さないようにする。
 前回の配信（公開中の読み上げページの `brief.json`）と同じ話題は繰り返さない。前回出典にした記事は候補から外し、
 同じ話題は新しい展開があるときだけ選ばせる（設定は `previousBrief`）。
-配信できずに終わったら、ワークフローの `notify-failure` ジョブが LINE に失敗の知らせを送る。
+配信できずに終わったら、ワークフローの `notify-failure` ジョブが失敗の知らせを送る（アプリに。送れなければ LINE に）。
 予備の起動で配信したときは、配信文の冒頭に理由（定時の起動がなかった／失敗した）を一言載せる。
 GitHub は公開リポジトリが60日間更新されないと定時実行つきのワークフローを無効にするので、
 `keepalive` ジョブが動くたびに「有効」にし直している（消さないこと）。
@@ -31,7 +33,8 @@ Claude の定時タスクからの起動は、起動の操作が権限チェッ�
 src/
 ├── main.ts              # エントリポイント（最初にここを読む）
 ├── check-feeds.ts       # RSS フィードの健康診断（配信しない）
-├── notify-failure.ts    # 配信できなかったことを LINE に知らせる（ワークフローが失敗時に呼ぶ）
+├── notify-app.ts        # ページの公開後にアプリへ通知する。送れなければ LINE で届ける（ワークフローが呼ぶ）
+├── notify-failure.ts    # 配信できなかったことを知らせる（ワークフローが失敗時に呼ぶ）
 ├── settings.ts          # 受講生が触る全設定（TS定数）
 ├── config.ts            # 環境変数の zod 検証
 ├── types.ts             # 共通型定義
@@ -50,9 +53,11 @@ src/
 │   ├── schema.ts        # zod スキーマ（SSoT）
 │   └── prompts.ts       # プロンプト（Gemini 2段階用2つ + 以前の方式用2つ + Claude 用2つ）
 ├── delivery/
-│   ├── line.ts          # LINE Messaging API broadcast（現在の配信先。冒頭に読み上げページのリンク）
-│   ├── notices.ts       # LINE に載せるお知らせの文面（予備で配信した理由・失敗の知らせ）
-│   ├── reader.ts        # 読み上げページ用の site/brief.json と brief.mp3（Gemini 音声合成）を書き出す
+│   ├── push.ts          # アプリの通知（Web Push）。端末の登録 PUSH_TARGETS の読み取りと送信
+│   ├── archive.ts       # アプリの「過去」用 archive.json（公開中のものに今日の分を足す）
+│   ├── line.ts          # LINE Messaging API broadcast（端末の登録が無い日・通知に失敗した日の届け先）
+│   ├── notices.ts       # お知らせの文面（予備で配信した理由・失敗の知らせ）
+│   ├── reader.ts        # アプリ用の site/brief.json と brief.mp3（Gemini 音声合成）を書き出す
 │   └── slack.ts         # 旧Slack配信。現在どこからも呼ばれていない
 └── utils/
     ├── chunk.ts         # 配列チャンク分割
@@ -60,8 +65,10 @@ src/
     └── post-optimizer.ts # URL抽出・t.co展開・テキスト整形
 ```
 
-読み上げページ（`web/index.html`）は、ワークフローが `site/brief.json` と一緒に GitHub Pages
-（https://zeph94zeph.github.io/morning-brief/）へ公開する。要約は Gemini の音声合成で `brief.mp3` にし、
+アプリの画面（`web/`。`index.html`・`app.js`・`app.css`・通知と圏外表示の `sw.js`）は、ワークフローが `site/` の
+`brief.json`・`archive.json` と一緒に GitHub Pages（https://zeph94zeph.github.io/morning-brief/）へ公開する。
+`web/` だけを変えたときは `Publish App` ワークフローが、公開中のニュースを引き継いですぐ公開する（通知は送らない）。
+保存した記事と通知の登録内容は、端末の中だけに置く。要約は Gemini の音声合成で `brief.mp3` にし、
 ページは普通の音声として再生する（画面を消しても止まらない・ロック画面で操作できる）。
 音声づくりに失敗した日は、端末内蔵の読み上げ機能で代用する（こちらは画面を消すと止まる）。
 配信文の長さは `src/settings.ts` の `brief`、使うモデルは `claude.model` で変える。
@@ -74,6 +81,7 @@ DRY_RUN=true USE_RSS=true npm start # 試運転（LINE に送らず音声も作�
 USE_SAMPLE_DATA=true npm start # モックルート（X API / RSS 不要）
 npm start                      # X API ルート（X_* のシークレットが要る）
 npm run check-feeds            # RSS フィードの健康診断（LINE 配信なし・APIキー不要）
+npm run notify-app             # アプリに通知（ワークフロー用。PUSH_TEST=true でテスト通知だけ送る）
 DRY_RUN=true npm run notify-failure # 失敗の知らせの文面を確認（LINE に送らない）
 npm test                       # vitest
 npm run typecheck              # tsc --noEmit
@@ -88,7 +96,7 @@ Actions の画面から手動でも実行できる。本番のワークフロー
 1. `src/main.ts` — 4ステップの全体像
 2. `src/sources/rss-feeds.ts` — ソース元（X ルートを見たいときは `x-timeline.ts`）
 3. `src/analysis/two-stage.ts` — 処理（いま動いている Gemini の2段階分析。Claude は `claude-analyze.ts`）
-4. `src/delivery/line.ts` — 届ける先
+4. `src/notify-app.ts` と `src/delivery/push.ts` — 届ける先（予備は `src/delivery/line.ts`）
 5. `src/settings.ts` — 設定を変えたいとき
 
 ## GitHub Secrets
@@ -100,6 +108,7 @@ Actions の画面から手動でも実行できる。本番のワークフロー
 | `JINA_API_KEY` | Jina Reader。**401（失効）・402（無料枠切れ）のときは鍵なしで引き直すので、本文取得は止まらない**。2段階分析では本文の大半を媒体のサイトから直接取るので、出番は少ない |
 | `ANTHROPIC_API_KEY` | Claude（分析）。**未設定・失敗時はその日だけ記事の見出しだけの簡易版になる** |
 | `GEMINI_API_KEY` | Gemini（代替案。`claude.enabled=false` のときだけ使う。それ以外は未設定でもよい） |
+| `PUSH_TARGETS` | アプリの通知を受け取る端末。アプリの「設定」でコピーした登録コード（1行に1台。2台目は `PUSH_TARGETS_2` でもよい）。**未設定なら LINE で届ける** |
 | `LINE_CHANNEL_ACCESS_TOKEN` | LINE Messaging API のチャネルアクセストークン |
 | `LINE_USER_ID` | 配信先ユーザーID（`LINE_USER_ID_2` は任意） |
 
@@ -108,6 +117,7 @@ X API ルート（`USE_RSS=false` かつ `USE_SAMPLE_DATA=false`）に戻す場�
 
 ## 禁止事項
 
+- 端末の登録コード（`PUSH_TARGETS` の中身）をログ・リポジトリ・チャットに出さない
 - curl で直接 LINE API / X API を叩かない
 - `src/settings.ts` 以外のファイルで設定値をハードコードしない
 - 受講生に見せたいエラー文言は `UserFacingError` の `message` に入れる（`main.ts` が `[USER-FACING]` プレフィックス付きで出力する）。`throw new Error(...)` だけだと `[INTERNAL]` 扱いになり、受講生が混乱する

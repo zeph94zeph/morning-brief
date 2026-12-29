@@ -4,268 +4,52 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
-<meta name="theme-color" content="#111827">
+<meta name="theme-color" content="#f3f5f4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#101514" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-title" content="ブリーフ">
 <title>モーニングブリーフ</title>
-<style>
-  :root {
-    --bg: #f6f7f9; --card: #ffffff; --text: #111827; --muted: #6b7280;
-    --line: #e5e7eb; --accent: #2563eb; --accent-text: #ffffff; --now: #eff6ff;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #0b0f17; --card: #151b26; --text: #e5e7eb; --muted: #9ca3af;
-      --line: #263042; --accent: #60a5fa; --accent-text: #0b0f17; --now: #1b2a44;
-    }
-  }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0; background: var(--bg); color: var(--text);
-    font: 17px/1.7 system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif;
-    padding-bottom: 168px;
-  }
-  header { padding: 20px 16px 8px; }
-  h1 { font-size: 20px; margin: 0; }
-  #date { color: var(--muted); font-size: 14px; }
-  main { padding: 0 16px; max-width: 720px; margin: 0 auto; }
-  h2 { font-size: 15px; color: var(--muted); margin: 24px 0 8px; letter-spacing: .04em; }
-  .seg {
-    background: var(--card); border: 1px solid var(--line); border-radius: 12px;
-    padding: 12px 14px; margin: 8px 0; cursor: pointer;
-  }
-  .seg.now { background: var(--now); border-color: var(--accent); }
-  .seg .t { font-weight: 700; }
-  .seg .d { color: var(--text); opacity: .85; margin-top: 4px; }
-  .seg .s { color: var(--muted); font-size: 13px; margin-top: 4px; }
-  #status { padding: 16px; color: var(--muted); }
-  .note {
-    margin: 8px 16px; padding: 12px 14px; border-radius: 12px;
-    background: var(--now); border: 1px solid var(--accent); font-size: 15px;
-  }
-  .bar {
-    position: fixed; left: 0; right: 0; bottom: 0; background: var(--card);
-    border-top: 1px solid var(--line); padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
-  }
-  .controls { display: flex; gap: 12px; justify-content: center; align-items: center; }
-  button {
-    font: inherit; border: 1px solid var(--line); background: var(--card); color: var(--text);
-    border-radius: 999px; width: 56px; height: 56px; font-size: 22px; cursor: pointer;
-  }
-  #play { width: 72px; height: 72px; background: var(--accent); color: var(--accent-text); border: none; font-size: 28px; }
-  .speed { display: flex; gap: 8px; justify-content: center; align-items: center; margin-top: 8px; color: var(--muted); font-size: 14px; }
-  .speed input { width: 160px; }
-</style>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="app.css">
 </head>
 <body>
+<svg hidden>
+  <symbol id="i-today" viewBox="0 0 24 24"><path d="M3 18h18M6 18a6 6 0 0 1 12 0M12 4v3M4.6 8.6l2 2M19.4 8.6l-2 2"/></symbol>
+  <symbol id="i-past" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></symbol>
+  <symbol id="i-saved" viewBox="0 0 24 24"><path d="M7 4h10v16l-5-4-5 4z"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V4M8 7.5 12 4l4 3.5M6 12v8h12v-8"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path class="fill" d="M8 5.5v13l11-6.5z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path class="fill" d="M7 5.5h3.6v13H7zM13.4 5.5H17v13h-3.6z"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M14.5 5 7.5 12l7 7"/></symbol>
+</svg>
+
 <header>
-  <h1>モーニングブリーフ</h1>
-  <div id="date"></div>
+  <button id="back" class="icon" aria-label="過去の一覧に戻る" hidden><svg><use href="#i-back"/></svg></button>
+  <h1 id="title">モーニングブリーフ</h1>
 </header>
-<div id="note" class="note" hidden></div>
-<main id="list"><div id="status">読み込み中…</div></main>
+<nav id="chips" aria-label="分野" hidden></nav>
+<main id="view" aria-live="polite"><p class="empty">読み込み中…</p></main>
 
-<div class="bar">
-  <div class="controls">
-    <button id="prev" aria-label="前のニュース">⏮</button>
-    <button id="play" aria-label="再生">▶</button>
-    <button id="next" aria-label="次のニュース">⏭</button>
-  </div>
-  <div class="speed">
-    <label for="rate">速さ</label>
-    <input id="rate" type="range" min="0.7" max="1.8" step="0.1" value="1.1">
-    <span id="rateLabel">1.1x</span>
-  </div>
-</div>
-
-<script>
-// brief.json は毎朝 GitHub Actions が書き出す（src/delivery/reader.ts）。
-// 読み上げは端末内蔵の音声（Web Speech API）を使うので料金はかからない。
-const SECTIONS = [
-  ["world_news", "世界のニュース"],
-  ["political_economic_news", "日本の政治・経済"],
-  ["ai_news", "AIニュース"],
-  ["entertainment_news", "エンタメ"],
-  ["sports_news", "スポーツ"],
-];
-
-const synth = window.speechSynthesis;
-const segs = [];         // { el, text }
-let current = 0;
-let playing = false;
-let voice = null;
-// brief.mp3 があれば普通の音声として再生する（画面を消しても止まらない）
-let audio = null;
-
-const $ = (id) => document.getElementById(id);
-const rateInput = $("rate");
-
-try {
-  const saved = localStorage.getItem("rate");
-  if (saved) rateInput.value = saved;
-} catch {}
-$("rateLabel").textContent = `${rateInput.value}x`;
-
-// LINE などのアプリ内ブラウザ（Android の WebView）には読み上げ機能がない。
-// その場合もニュースは表示し、Chrome で開くよう案内する。
-const canSpeak = Boolean(synth && typeof SpeechSynthesisUtterance !== "undefined");
-
-function pickVoice() {
-  if (!canSpeak) return;
-  const ja = synth.getVoices().filter((v) => v.lang && v.lang.startsWith("ja"));
-  voice = ja.find((v) => /google/i.test(v.name)) || ja[0] || null;
-}
-pickVoice();
-if (canSpeak) synth.onvoiceschanged = pickVoice;
-
-// spoken は読み上げだけに付ける前置き（「世界のニュース。」など）
-function addSeg(container, title, details = [], sources = [], spoken = "") {
-  const el = document.createElement("div");
-  el.className = "seg";
-  el.innerHTML = '<div class="t"></div><div class="d"></div><div class="s"></div>';
-  el.querySelector(".t").textContent = title;
-  el.querySelector(".d").textContent = details.join(" ");
-  el.querySelector(".s").textContent = sources.length ? `出典：${sources.join("、")}` : "";
-  const index = segs.length;
-  el.addEventListener("click", () => { if (!audio) { current = index; start(); } });
-  container.appendChild(el);
-  segs.push({ el, text: spoken + [title, ...details].join("。") });
-}
-
-function render(data) {
-  const a = data.analysis;
-  const d = new Date(data.generatedAt);
-  const dateText = d.toLocaleDateString("ja-JP", {
-    year: "numeric", month: "long", day: "numeric", weekday: "short", timeZone: "Asia/Tokyo",
-  });
-  $("date").textContent = dateText;
-  const list = $("list");
-  list.innerHTML = "";
-
-  for (const [key, label] of SECTIONS) {
-    const items = a[key] || [];
-    if (!items.length) continue;
-    const h = document.createElement("h2");
-    h.textContent = label;
-    list.appendChild(h);
-    items.forEach((item, i) =>
-      addSeg(list, item.title, item.details, item.source_names || [], i === 0 ? `${label}。` : ""));
-  }
-
-  const tools = a.tool_recommendations || [];
-  if (tools.length) {
-    const h = document.createElement("h2");
-    h.textContent = "AIツール";
-    list.appendChild(h);
-    for (const r of tools) {
-      const head = r.category === "watched" ? `${r.tool}。${r.verdict}` : `新規発見、${r.tool}`;
-      addSeg(list, head, [r.reason], [], r === tools[0] ? "AIツール。" : "");
-    }
-  }
-}
-
-function setupAudio(data) {
-  if (!data.audio) return;
-  audio = new Audio(`${data.audio}?v=${encodeURIComponent(data.generatedAt)}`);
-  audio.preload = "metadata";
-  audio.playbackRate = Number(rateInput.value);
-  audio.addEventListener("ended", () => setPlaying(false));
-  audio.addEventListener("pause", () => setPlaying(false));
-  audio.addEventListener("play", () => setPlaying(true));
-  $("note").hidden = true;  // 音声ファイルなら LINE 内ブラウザでも再生できる
-  $("prev").setAttribute("aria-label", "15秒戻る");
-  $("next").setAttribute("aria-label", "15秒進む");
-
-  // ロック画面・通知の再生コントロール
-  if ("mediaSession" in navigator) {
-    navigator.mediaSession.metadata = new MediaMetadata({
-      title: `モーニングブリーフ ${$("date").textContent}`,
-      artist: "Morning Brief",
-    });
-    navigator.mediaSession.setActionHandler("play", () => audio.play());
-    navigator.mediaSession.setActionHandler("pause", () => audio.pause());
-    navigator.mediaSession.setActionHandler("seekbackward", () => seek(-15));
-    navigator.mediaSession.setActionHandler("seekforward", () => seek(15));
-  }
-}
-
-function seek(sec) {
-  audio.currentTime = Math.max(0, Math.min(audio.duration || Infinity, audio.currentTime + sec));
-}
-
-function setPlaying(on) {
-  playing = on;
-  $("play").textContent = on ? "⏸" : "▶";
-  $("play").setAttribute("aria-label", on ? "一時停止" : "再生");
-}
-
-function highlight() {
-  segs.forEach((s, i) => s.el.classList.toggle("now", i === current));
-  segs[current]?.el.scrollIntoView({ behavior: "smooth", block: "center" });
-}
-
-// 1ニュースずつ話す。長文を一度に渡すと Android の Chrome で途中で止まることがあるため。
-function speakCurrent() {
-  if (current >= segs.length) { stop(); current = 0; return; }
-  highlight();
-  const u = new SpeechSynthesisUtterance(segs[current].text);
-  u.lang = "ja-JP";
-  if (voice) u.voice = voice;
-  u.rate = Number(rateInput.value);
-  u.onend = () => { if (playing) { current += 1; speakCurrent(); } };
-  synth.speak(u);
-}
-
-function start() {
-  if (!canSpeak) { showNoSpeech(); return; }
-  synth.cancel();
-  playing = true;
-  $("play").textContent = "⏸";
-  $("play").setAttribute("aria-label", "一時停止");
-  speakCurrent();
-}
-
-function stop() {
-  playing = false;
-  if (canSpeak) synth.cancel();
-  $("play").textContent = "▶";
-  $("play").setAttribute("aria-label", "再生");
-}
-
-$("play").addEventListener("click", () => {
-  if (audio) return audio.paused ? audio.play() : audio.pause();
-  playing ? stop() : start();
-});
-$("next").addEventListener("click", () => {
-  if (audio) return seek(15);
-  current = Math.min(current + 1, segs.length - 1); playing ? start() : highlight();
-});
-$("prev").addEventListener("click", () => {
-  if (audio) return seek(-15);
-  current = Math.max(current - 1, 0); playing ? start() : highlight();
-});
-rateInput.addEventListener("input", () => {
-  $("rateLabel").textContent = `${rateInput.value}x`;
-  try { localStorage.setItem("rate", rateInput.value); } catch {}
-});
-rateInput.addEventListener("change", () => {
-  if (audio) { audio.playbackRate = Number(rateInput.value); return; }
-  if (playing) start();
-});
-
-function showNoSpeech() {
-  const note = $("note");
-  note.hidden = false;
-  note.textContent =
-    "このブラウザでは読み上げできません。右上のメニューから「ブラウザで開く」（Chrome）を選んでください。";
-}
-if (!canSpeak) showNoSpeech();
-
-fetch("brief.json", { cache: "no-store" })
-  .then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })
-  .then((data) => { render(data); setupAudio(data); })
-  .catch(() => {
-    const status = $("status");
-    if (status) status.textContent = "今日のブリーフを読み込めませんでした。時間をおいて開き直してください。";
-  });
-</script>
+<footer>
+  <section id="player" aria-label="読み上げ" hidden>
+    <button id="play" aria-label="再生"><svg><use href="#i-play"/></svg></button>
+    <div class="track">
+      <input id="seek" type="range" min="0" max="1000" value="0" aria-label="再生位置">
+      <div class="time"><span id="now">0:00</span><span id="total"></span></div>
+    </div>
+    <button id="skip" class="small" aria-label="15秒戻る">15秒戻る</button>
+    <button id="speed" class="small" aria-label="読み上げの速さ">1.1倍</button>
+  </section>
+  <nav id="tabs" aria-label="画面">
+    <button data-view="today"><svg><use href="#i-today"/></svg>今日</button>
+    <button data-view="past"><svg><use href="#i-past"/></svg>過去・検索</button>
+    <button data-view="saved"><svg><use href="#i-saved"/></svg>保存</button>
+    <button data-view="settings"><svg><use href="#i-settings"/></svg>設定</button>
+  </nav>
+</footer>
+<div id="toast" role="status"></div>
+<script src="app.js"></script>
 </body>
 </html>

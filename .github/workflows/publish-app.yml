@@ -1,0 +1,60 @@
+name: Publish App
+
+# アプリの画面（web/）を変えたとき、翌朝の配信を待たずに公開する。
+# ニュースは作り直さず、公開中の brief.json・archive.json・音声をそのまま引き継ぐ。
+# LINE や通知には何も送らない。
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'web/**'
+      - '.github/workflows/publish-app.yml'
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# 朝の配信と同時に動くと、公開し終えたばかりの内容を古いもので上書きしてしまうため、順番に動かす
+concurrency:
+  group: morning-brief
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 公開中のニュースを引き継ぐ
+        env:
+          PAGE: https://zeph94zeph.github.io/morning-brief
+        run: |
+          set -euo pipefail
+          mkdir -p site
+          cp -r web/. site/
+          get() { curl -fsSL --retry 3 --retry-all-errors "$PAGE/$1?t=$GITHUB_RUN_ID" -o "site/$1"; }
+          # 読めないまま公開すると今朝のニュースが消えるので、失敗したらここで止める
+          get brief.json
+          audio=$(jq -r '.audio // empty' site/brief.json)
+          if [[ "$audio" =~ ^[a-z0-9.]+$ ]]; then get "$audio"; fi
+          # archive.json は、まだ無いとき（404）だけ、いまの brief.json から作る
+          code=$(curl -sSL -o site/archive.json -w '%{http_code}' --retry 3 "$PAGE/archive.json?t=$GITHUB_RUN_ID")
+          if [ "$code" = 404 ]; then
+            jq -c '{days: [{generatedAt, analysis}]}' site/brief.json > site/archive.json
+          elif [ "$code" != 200 ]; then
+            echo "archive.json を読めませんでした（HTTP $code）"; exit 1
+          fi
+          jq -e '.days | length > 0' site/archive.json
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - id: deploy
+        uses: actions/deploy-pages@v4
