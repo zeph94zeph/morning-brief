@@ -128,9 +128,30 @@ export interface Settings {
     maxAgeHours: number;
     timeoutMs: number;
   };
+  /** 届け方 */
+  delivery: {
+    /**
+     * fallback: アプリの通知を受け取る端末（PUSH_TARGETS）が登録されていれば、LINE には送らない。
+     *           登録が無い・通知に失敗した日だけ LINE で届ける
+     * always:   アプリの通知とは別に、LINE にも毎朝送る
+     */
+    line: "fallback" | "always";
+    push: {
+      /** 端末が圏外・電源オフのとき、通知を何時間まで預かってもらうか */
+      ttlHours: number;
+      timeoutMs: number;
+      /** 通知の中継サービス（Google・Apple など）に伝える送り主の連絡先。URL か mailto: */
+      contact: string;
+    };
+  };
   reader: {
-    /** LINE の冒頭に載せるページの URL。空にすると載せない */
+    /** アプリ（読み上げページ）の URL。LINE の冒頭にも載せる。空にすると載せない */
     url: string;
+    /** アプリの「過去」に残す日数 */
+    archiveDays: number;
+    archiveAttempts: number;
+    archiveTimeoutMs: number;
+    archiveRetryDelayMs: number;
     /** 当日分の brief.json を書き出すフォルダ（ワークフローがここをページとして公開する） */
     outputDir: string;
     /**
@@ -229,7 +250,19 @@ export const settings: Settings = {
     maxAgeHours: 48,
     timeoutMs: 10_000,
   },
+  delivery: {
+    line: "fallback",
+    push: {
+      ttlHours: 12,
+      timeoutMs: 15_000,
+      contact: "https://github.com/zeph94zeph/morning-brief",
+    },
+  },
   reader: {
+    archiveDays: 30,
+    archiveAttempts: 3,
+    archiveTimeoutMs: 15_000,
+    archiveRetryDelayMs: 3_000,
     // openExternalBrowser=1 で LINE 内ブラウザではなく Chrome などで開く（LINE 内ブラウザは読み上げ不可）
     url: "https://zeph94zeph.github.io/morning-brief/?openExternalBrowser=1",
     outputDir: "site",

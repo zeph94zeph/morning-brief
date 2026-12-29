@@ -2,7 +2,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import type { Config } from "../config.js";
 import type { Analysis } from "../analysis/schema.js";
 import { broadcastText, buildLineText, postToLine } from "./line.js";
-import { failureNotice, lateDeliveryNotice } from "./notices.js";
+import { appFailureNotice, failureNotice, lateDeliveryNotice } from "./notices.js";
 
 const config: Config = {
   JINA_API_KEY: "test",
@@ -55,6 +55,20 @@ describe("failureNotice", () => {
   it("予備・手動の失敗では、やり直しを約束しない", () => {
     expect(failureNotice("backup", "")).toBe("【モーニングブリーフ】\n予備の起動でも配信に失敗しました。");
     expect(failureNotice("manual", "")).not.toContain("やり直します");
+  });
+});
+
+describe("アプリに通知できなかったとき", () => {
+  it("LINE の冒頭で理由を伝える", () => {
+    expect(appFailureNotice("1台目: HTTP 500")).toBe(
+      "※ アプリに通知できなかったため、LINE で届けています。1台目: HTTP 500。",
+    );
+  });
+
+  it("通知の処理が落ちたときは、ニュースはできていることを伝える", () => {
+    const text = failureNotice("app", "");
+    expect(text).toContain("アプリを開いて");
+    expect(text).not.toContain("やり直します");
   });
 });
 

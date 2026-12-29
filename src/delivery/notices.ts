@@ -16,12 +16,20 @@ export function lateDeliveryNotice(reason: string | undefined): string {
   }
 }
 
-export type FailedTrigger = "routine" | "backup" | "manual";
+/** アプリに通知できず、代わりに LINE で届けたときの一言 */
+export function appFailureNotice(problem: string): string {
+  return `※ アプリに通知できなかったため、LINE で届けています。${problem}。`;
+}
+
+export type FailedTrigger = "app" | "routine" | "backup" | "manual";
 
 /** 配信できなかったときに LINE へ送る知らせ */
 export function failureNotice(trigger: FailedTrigger, runUrl: string): string {
   const lines = ["【モーニングブリーフ】"];
-  if (trigger === "routine") {
+  if (trigger === "app") {
+    lines.push("今朝のニュースはできましたが、アプリへの通知に失敗しました。");
+    lines.push("アプリを開いて読んでください。");
+  } else if (trigger === "routine") {
     lines.push("今朝の配信に失敗しました。");
     lines.push("このあと予備の起動が自動でやり直します（届くまで数時間かかることがあります）。");
   } else if (trigger === "backup") {

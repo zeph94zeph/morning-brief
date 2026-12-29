@@ -35,14 +35,27 @@ const baseSchema = z.object({
   // 予備の起動で配信するときに、ワークフローが理由を入れる（no_main_run / main_run_failed）。
   // 知らない値でも配信は止めない（お知らせを載せないだけ）
   LATE_REASON: z.string().optional(),
+  // アプリの通知を受け取る端末（1行に1台）。アプリの「設定」画面でコピーしたもの
+  PUSH_TARGETS: z.string().optional(),
 });
 
-// 失敗の知らせ（npm run notify-failure）に要る環境変数
+// 失敗の知らせ（npm run notify-failure）とアプリの通知（npm run notify-app）に要る環境変数
 const notifySchema = z.object({
   LINE_CHANNEL_ACCESS_TOKEN: z.string().optional(),
-  // どの起動が失敗したか。routine=定時 / backup=予備 / manual=手動
-  FAILED_TRIGGER: z.enum(["routine", "backup", "manual"]).catch("manual"),
+  // 何が失敗したか。app=ニュースはできたが通知を送れなかった / routine=定時 / backup=予備 / manual=手動
+  FAILED_TRIGGER: z.enum(["app", "routine", "backup", "manual"]).catch("manual"),
   RUN_URL: z.string().default(""),
+  PUSH_TARGETS: z.string().optional(),
+  // アプリのページを公開できたか（notify-app 用）
+  PUBLISHED: z
+    .enum(["true", "false", ""])
+    .default("false")
+    .transform((v) => v === "true"),
+  // true にすると、朝の配信とは別にテスト通知だけを送る（notify-app 用）
+  PUSH_TEST: z
+    .enum(["true", "false", ""])
+    .default("false")
+    .transform((v) => v === "true"),
   DRY_RUN: z
     .enum(["true", "false", ""])
     .default("false")
