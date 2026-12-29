@@ -1,7 +1,7 @@
 // モーニングブリーフのアプリ画面。
 // brief.json（今日の分）と archive.json（過去の分）は毎朝 GitHub Actions が書き出す。
+// config.json は src/settings.ts の reader から作る（リンクなど）。
 // 保存した記事・通知の登録内容は、この端末の中だけに置く。
-const REPO = "https://github.com/zeph94zeph/morning-brief";
 const SECTIONS = [
   ["world_news", "世界"],
   ["political_economic_news", "日本の政治・経済"],
@@ -55,6 +55,7 @@ const dayKey = (iso) => new Date(iso).toLocaleDateString("sv-SE", { timeZone: "A
 const isWeb = (url) => /^https?:\/\//.test(url);
 
 /* ── 状態 ── */
+let config = { links: [], repoUrl: "" };
 let brief = null;         // 今日の分
 let days = [];            // 過去の分（新しい順。今日も含む）
 let current = "today";    // today / past / day / saved / settings
@@ -216,6 +217,8 @@ function go(name) {
 function render() {
   $("chips").hidden = true;
   $("back").hidden = current !== "day";
+  $("links").replaceChildren(...(current === "today" ? config.links : []).filter((l) => isWeb(l.url)).map((l) =>
+    el("a", { href: l.url, target: "_blank", rel: "noopener" }, l.name)));
   for (const tab of $("tabs").children) {
     const on = tab.dataset.view === current || (current === "day" && tab.dataset.view === "past");
     on ? tab.setAttribute("aria-current", "page") : tab.removeAttribute("aria-current");
@@ -454,7 +457,7 @@ async function renderSettings() {
         el("li", {}, "この端末の登録コードをコピーします。", el("br"),
           el("button", { class: "primary", onclick: () => copyCode(subscription) }, "登録コードをコピー")),
         el("li", {}, "GitHub の登録画面を開きます。", el("br"),
-          el("a", { class: "primary", href: `${REPO}/settings/secrets/actions/new`, target: "_blank", rel: "noopener" }, "GitHub を開く")),
+          el("a", { class: "primary", href: `${config.repoUrl}/settings/secrets/actions/new`, target: "_blank", rel: "noopener" }, "GitHub を開く")),
         el("li", {}, "Name に ", el("code", {}, "PUSH_TARGETS"), " と入れ、Secret に貼り付けて「Add secret」を押します。")),
       el("p", { class: "hint" }, "登録が済むと、翌朝から LINE ではなくこのアプリに届きます。アプリに送れなかった日だけ LINE に届きます。登録コードは、ほかの人やチャットに送らないでください。"),
       el("p", { class: "hint" }, "2台目は、Name を ", el("code", {}, "PUSH_TARGETS_2"), " にして同じように登録します。"));
@@ -466,7 +469,8 @@ async function renderSettings() {
 const load = (file) => fetch(file, { cache: "no-store" }).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
 async function refresh() {
   loadedAt = Date.now();
-  const [today, archive] = await Promise.allSettled([load("brief.json"), load("archive.json")]);
+  const [today, archive, settings] = await Promise.allSettled([load("brief.json"), load("archive.json"), load("config.json")]);
+  if (settings.status === "fulfilled") config = settings.value;
   const before = brief && brief.generatedAt;
   if (today.status === "fulfilled") brief = today.value;
   if (archive.status === "fulfilled") days = archive.value.days;

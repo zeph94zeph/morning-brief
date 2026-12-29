@@ -147,6 +147,10 @@ export interface Settings {
   reader: {
     /** アプリ（読み上げページ）の URL。LINE の冒頭にも載せる。空にすると載せない */
     url: string;
+    /** アプリの「今日」の右上に出す、ほかのページへのリンク */
+    links: { name: string; url: string }[];
+    /** このリポジトリ。アプリの「設定」から通知の登録画面を開くのに使う */
+    repoUrl: string;
     /** アプリの「過去」に残す日数 */
     archiveDays: number;
     archiveAttempts: number;
@@ -259,6 +263,8 @@ export const settings: Settings = {
     },
   },
   reader: {
+    links: [{ name: "ニュースラジオ", url: "https://newsradio.pages.dev/" }],
+    repoUrl: "https://github.com/zeph94zeph/morning-brief",
     archiveDays: 30,
     archiveAttempts: 3,
     archiveTimeoutMs: 15_000,

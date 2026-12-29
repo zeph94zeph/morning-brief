@@ -33,6 +33,7 @@ Claude の定時タスクからの起動は、起動の操作が権限チェッ�
 src/
 ├── main.ts              # エントリポイント（最初にここを読む）
 ├── check-feeds.ts       # RSS フィードの健康診断（配信しない）
+├── app-config.ts        # アプリの設定 config.json だけを書き出す（Publish App ワークフロー用）
 ├── notify-app.ts        # ページの公開後にアプリへ通知する。送れなければ LINE で届ける（ワークフローが呼ぶ）
 ├── notify-failure.ts    # 配信できなかったことを知らせる（ワークフローが失敗時に呼ぶ）
 ├── settings.ts          # 受講生が触る全設定（TS定数）
@@ -67,7 +68,8 @@ src/
 
 アプリの画面（`web/`。`index.html`・`app.js`・`app.css`・通知と圏外表示の `sw.js`）は、ワークフローが `site/` の
 `brief.json`・`archive.json` と一緒に GitHub Pages（https://zeph94zeph.github.io/morning-brief/）へ公開する。
-`web/` だけを変えたときは `Publish App` ワークフローが、公開中のニュースを引き継いですぐ公開する（通知は送らない）。
+アプリの「今日」の右上に出すリンクは `src/settings.ts` の `reader.links`（`config.json` にして渡す）。
+`web/` や `src/settings.ts` を変えたときは `Publish App` ワークフローが、公開中のニュースを引き継いですぐ公開する（通知は送らない）。
 保存した記事と通知の登録内容は、端末の中だけに置く。要約は Gemini の音声合成で `brief.mp3` にし、
 ページは普通の音声として再生する（画面を消しても止まらない・ロック画面で操作できる）。
 音声づくりに失敗した日は、端末内蔵の読み上げ機能で代用する（こちらは画面を消すと止まる）。

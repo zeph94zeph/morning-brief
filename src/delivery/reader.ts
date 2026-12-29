@@ -34,7 +34,7 @@ export async function writeReaderData(
   notice = "",
 ): Promise<void> {
   const dir = settings.reader.outputDir;
-  await mkdir(dir, { recursive: true });
+  await writeAppConfig(settings);
 
   let audio: string | undefined;
   const { tts } = settings.reader;
@@ -53,6 +53,13 @@ export async function writeReaderData(
     JSON.stringify({ generatedAt: new Date().toISOString(), audio, notice, analysis, recentAi }),
   );
   console.info(`→ 読み上げページ用に ${join(dir, "brief.json")} を書き出しました`);
+}
+
+/** アプリが読み込む config.json（リンクなど、src/settings.ts で決めたもの）を書き出す */
+export async function writeAppConfig(settings: Settings): Promise<void> {
+  const { outputDir, links, repoUrl } = settings.reader;
+  await mkdir(outputDir, { recursive: true });
+  await writeFile(join(outputDir, "config.json"), JSON.stringify({ links, repoUrl }));
 }
 
 /** 読み上げる原稿。ページの表示順（世界 → 日本 → AI → ツール）に合わせる */

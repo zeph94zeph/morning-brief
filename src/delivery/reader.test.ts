@@ -76,6 +76,14 @@ describe("writeReaderData", () => {
     expect(call.config.responseModalities).toEqual(["AUDIO"]);
   });
 
+  it("アプリに出すリンクを config.json に書き出す", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "reader-"));
+    const settings = await settingsIn(dir, false);
+    await writeReaderData(analysis, settings, "key");
+    const json = JSON.parse(await readFile(join(dir, "config.json"), "utf8"));
+    expect(json).toEqual({ links: settings.reader.links, repoUrl: settings.reader.repoUrl });
+  });
+
   it("配信済みの AIニュースを brief.json に引き継ぐ", async () => {
     const dir = await mkdtemp(join(tmpdir(), "reader-"));
     const recentAi = [{ deliveredAt: "2026-12-27T20:12:00.000Z", title: "t", detail: "d", sources: ["u"] }];
