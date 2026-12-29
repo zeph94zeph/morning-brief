@@ -96,9 +96,15 @@ function article(item, meta) {
     },
   }, icon("share"));
 
-  return el("article", {},
+  return el("article", {
+    class: meta.play && "playable",
+    // 記事のどこを押しても、そこから読み上げる（リンク・保存・共有と、文字を選んでいるときは除く）
+    onclick: (e) => {
+      if (meta.play && !e.target.closest("a, .icon") && !String(getSelection())) meta.play();
+    },
+  },
     meta.show && el("p", { class: "meta" }, `${dateText(meta.date)}　${meta.label}`),
-    el("h3", {}, item.title),
+    el("h3", {}, meta.play ? el("button", { class: "title", title: "ここから読み上げる" }, item.title) : item.title),
     ...(item.details || []).map((d) => el("p", {}, d)),
     el("div", { class: "foot" },
       el("div", { class: "sources" },
@@ -115,6 +121,12 @@ function linkName(url, i, links, names) {
 function renderDay(day, { chips }) {
   segs = [];
   const nodes = [];
+  const addArticle = (item, label, text) => {
+    const index = segs.length;
+    const node = article(item, { date: day.generatedAt, label, play: () => playFrom(index) });
+    nodes.push(node);
+    segs.push({ node, text });
+  };
   if (day.notice) nodes.push(el("p", { class: "notice" }, day.notice));
   const nav = [];
   for (const [key, label] of SECTIONS) {
@@ -123,11 +135,8 @@ function renderDay(day, { chips }) {
     const heading = el("h2", { id: `sec-${key}` }, label);
     nav.push([label, heading]);
     nodes.push(heading);
-    items.forEach((item, i) => {
-      const node = article(item, { date: day.generatedAt, label });
-      nodes.push(node);
-      segs.push({ node, text: (i ? "" : `${label}のニュース。`) + [item.title, ...(item.details || [])].join("。") });
-    });
+    items.forEach((item, i) =>
+      addArticle(item, label, (i ? "" : `${label}のニュース。`) + [item.title, ...(item.details || [])].join("。")));
   }
   const tools = day.analysis.tool_recommendations || [];
   if (tools.length) {
@@ -136,9 +145,8 @@ function renderDay(day, { chips }) {
     nodes.push(heading);
     tools.forEach((tool, i) => {
       const title = tool.category === "watched" ? `${tool.tool}：${tool.verdict}` : `${tool.tool}（新規発見）`;
-      const node = article({ title, details: [tool.reason], sources: tool.sources, source_names: [] }, { date: day.generatedAt, label: "AIツール" });
-      nodes.push(node);
-      segs.push({ node, text: (i ? "" : "AIツール。") + `${tool.tool}。${tool.reason}` });
+      addArticle({ title, details: [tool.reason], sources: tool.sources, source_names: [] }, "AIツール",
+        (i ? "" : "AIツール。") + `${tool.tool}。${tool.reason}`);
     });
   }
   view.replaceChildren(...nodes);
@@ -235,16 +243,19 @@ $("back").addEventListener("click", () => go("past"));
 
 /* ── 読み上げ ──
    今日の分は brief.mp3 を普通の音声として再生する（画面を消しても止まらない）。
-   音声が無い日と過去の分は、端末内蔵の読み上げ機能を使う。 */
+   音声が無い日と過去の分は、端末内蔵の読み上げ機能を使う。
+   brief.marks は、各ニュースが音声の何秒から始まるか（画面の並びと同じ順）。 */
 let segs = [];            // 表示中の日の { node, text }
 let audio = null;
 let speaking = -1;        // 端末の読み上げで話している番号。止まっているときは -1
 let resumeAt = 0;
+let speechOnly = false;   // 音声はあるが開始時刻が分からず、端末の読み上げに切り替えているとき
 let speed = store.get("speed", 1.1);
 const synth = "SpeechSynthesisUtterance" in window ? window.speechSynthesis : null;
 if (synth) synth.getVoices();
 
-const usesAudio = () => Boolean(audio) && current !== "day";
+const usesAudio = () => Boolean(audio) && current !== "day" && !speechOnly;
+const marks = () => (current === "today" && brief && brief.marks && brief.marks.length === segs.length ? brief.marks : null);
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
 function setupAudio() {
@@ -273,8 +284,28 @@ function setupAudio() {
 function jump(sec) {
   audio.currentTime = Math.max(0, Math.min(audio.duration || 0, audio.currentTime + sec));
 }
+// 押されたニュースから読み上げる
+function playFrom(index) {
+  if (audio && marks()) {
+    if (speaking >= 0) pauseSpeech();
+    speechOnly = false;
+    audio.currentTime = marks()[index];
+    playAudio();
+  } else if (synth) {
+    if (audio) audio.pause();
+    speechOnly = true;
+    speak(index);
+  } else toast("この端末では読み上げできません");
+}
+function playAudio() {
+  audio.play().catch(() => toast("音声を再生できませんでした"));
+}
 function updatePlayer() {
   const byAudio = usesAudio();
+  if (byAudio && marks()) {
+    const at = audio.currentTime > 0 ? marks().filter((t) => t <= audio.currentTime + 0.05).length - 1 : -1;
+    segs.forEach((s, i) => s.node.classList.toggle("reading", i === at));
+  }
   const bySpeech = !byAudio && synth && segs.length > 0;
   $("player").hidden = !(byAudio || bySpeech);
   $("skip").hidden = !byAudio;
@@ -322,10 +353,11 @@ function pauseSpeech() {
 function stopSpeech() {
   if (speaking >= 0) pauseSpeech();
   resumeAt = 0;
+  speechOnly = false;
 }
 $("play").addEventListener("click", () => {
   if (usesAudio()) {
-    if (audio.paused) audio.play().catch(() => toast("音声を再生できませんでした"));
+    if (audio.paused) playAudio();
     else audio.pause();
   } else if (speaking >= 0) pauseSpeech();
   else {
@@ -477,6 +509,7 @@ async function refresh() {
   setupAudio();
   if (before === (brief && brief.generatedAt) && before) return;
   // 読んでいる途中の画面は作り直さない
+  if (current === "today") stopSpeech();
   if (current === "today" || (current === "past" && !query)) render();
 }
 if ("serviceWorker" in navigator) {

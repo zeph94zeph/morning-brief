@@ -50,6 +50,8 @@ header .icon { margin-left: -12px; }
 
 article { padding: 16px 0 6px; border-bottom: 1px solid var(--line); }
 article h3 { font-size: 18px; line-height: 1.55; margin: 0 0 4px; }
+.playable { cursor: pointer; }
+.title { font-weight: inherit; line-height: inherit; text-align: left; }
 article.reading { background: var(--tint); margin-inline: -16px; padding-inline: 16px; }
 article .meta { color: var(--muted); font-size: 14px; }
 .foot { display: flex; align-items: center; gap: 2px; min-height: 44px; }

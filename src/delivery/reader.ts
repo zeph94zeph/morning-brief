@@ -5,9 +5,13 @@ import { GoogleGenAI, Modality } from "@google/genai";
 import type { Analysis } from "../analysis/schema.js";
 import type { Settings } from "../settings.js";
 import type { DeliveredAiItem } from "../sources/previous-brief.js";
+import { lineStarts } from "./audio-marks.js";
 
 // Gemini の音声合成が返す音声の形式（16bit・モノラル・24kHz の生 PCM）
 const PCM_SAMPLE_RATE = 24_000;
+
+/** ニュースの頭が切れないよう、求めた開始時刻より少し手前から再生させる */
+const MARK_LEAD_SEC = 0.1;
 
 const SECTIONS = [
   ["world_news", "世界のニュース"],
@@ -37,10 +41,11 @@ export async function writeReaderData(
   await writeAppConfig(settings);
 
   let audio: string | undefined;
+  let marks: number[] | undefined;
   const { tts } = settings.reader;
   if (tts.enabled && geminiApiKey) {
     try {
-      audio = await writeAudio(buildSpeechScript(analysis), settings, geminiApiKey);
+      ({ file: audio, marks } = await writeAudio(speechLines(analysis), settings, geminiApiKey));
     } catch (error) {
       console.warn("[TTS] 音声ファイルを作れなかったため、端末の読み上げで代用します。", error);
     }
@@ -50,7 +55,7 @@ export async function writeReaderData(
 
   await writeFile(
     join(dir, "brief.json"),
-    JSON.stringify({ generatedAt: new Date().toISOString(), audio, notice, analysis, recentAi }),
+    JSON.stringify({ generatedAt: new Date().toISOString(), audio, marks, notice, analysis, recentAi }),
   );
   console.info(`→ 読み上げページ用に ${join(dir, "brief.json")} を書き出しました`);
 }
@@ -62,31 +67,49 @@ export async function writeAppConfig(settings: Settings): Promise<void> {
   await writeFile(join(outputDir, "config.json"), JSON.stringify({ links, repoUrl }));
 }
 
-/** 読み上げる原稿。ページの表示順（世界 → 日本 → AI → ツール）に合わせる */
+interface SpeechLine {
+  text: string;
+  /** ニュース・ツール1件分の行。アプリはこの行の開始時刻から再生する */
+  item: boolean;
+}
+
+/** 読み上げる原稿 */
 export function buildSpeechScript(analysis: Analysis, now = new Date()): string {
+  return toScript(speechLines(analysis, now));
+}
+
+function toScript(lines: SpeechLine[]): string {
+  return lines.map((l) => l.text).join("\n");
+}
+
+/** 原稿を1行ずつ作る。アプリの表示順（世界 → 日本 → AI → … → ツール）と、件数・順番をそろえること */
+function speechLines(analysis: Analysis, now = new Date()): SpeechLine[] {
   const today = now.toLocaleDateString("ja-JP", {
     month: "long", day: "numeric", weekday: "long", timeZone: "Asia/Tokyo",
   });
-  const lines = [`おはようございます。${today}のモーニングブリーフです。`];
+  const lines: SpeechLine[] = [];
+  // 行の数がずれないよう、文中の改行は空白にする
+  const say = (text: string, item = false) => lines.push({ text: text.replace(/\s*\n\s*/g, " "), item });
+  say(`おはようございます。${today}のモーニングブリーフです。`);
 
   for (const [key, label] of SECTIONS) {
     const items = analysis[key];
     if (items.length === 0) continue;
-    lines.push(`${label}です。`);
+    say(`${label}です。`);
     items.forEach((item, i) => {
-      lines.push(`${i + 1}つ目。${item.title}。${item.details.join(" ")}`);
+      say(`${i + 1}つ目。${item.title}。${item.details.join(" ")}`, true);
     });
   }
 
   if (analysis.tool_recommendations.length > 0) {
-    lines.push("AIツールの動きです。");
+    say("AIツールの動きです。");
     for (const r of analysis.tool_recommendations) {
-      lines.push(`${r.tool}、${r.verdict}。${r.reason}`);
+      say(`${r.tool}、${r.verdict}。${r.reason}`, true);
     }
   }
 
-  lines.push("以上、モーニングブリーフでした。");
-  return lines.join("\n");
+  say("以上、モーニングブリーフでした。");
+  return lines;
 }
 
 /** 原稿を行の切れ目で、指定文字数以下のかたまりに分ける */
@@ -105,10 +128,11 @@ export function splitScript(script: string, maxChars: number): string[] {
 }
 
 async function writeAudio(
-  script: string,
+  lines: SpeechLine[],
   settings: Settings,
   apiKey: string,
-): Promise<string> {
+): Promise<{ file: string; marks: number[] | undefined }> {
+  const script = toScript(lines);
   const { tts, outputDir } = settings.reader;
   const ai = new GoogleGenAI({ apiKey });
   const chunks = splitScript(script, tts.maxCharsPerRequest);
@@ -131,7 +155,25 @@ async function writeAudio(
   }
   const seconds = Math.round(all.length / 2 / PCM_SAMPLE_RATE);
   console.info(`→ 音声ファイル ${file} を書き出しました（約${Math.floor(seconds / 60)}分${seconds % 60}秒）`);
-  return file;
+  return { file, marks: findMarks(lines, chunks, pcm) };
+}
+
+/** 各ニュースが音声の何秒から始まるか。求められなくても音声はそのまま使う */
+function findMarks(lines: SpeechLine[], chunks: string[], pcm: Buffer[]): number[] | undefined {
+  try {
+    let offset = 0;
+    const starts = chunks.flatMap((chunk, i) => {
+      const inChunk = lineStarts(chunk, pcm[i]!, PCM_SAMPLE_RATE).map((t) => t + offset);
+      offset += pcm[i]!.length / 2 / PCM_SAMPLE_RATE;
+      return inChunk;
+    });
+    return starts
+      .filter((_, i) => lines[i]!.item)
+      .map((t) => Math.round(Math.max(0, t - MARK_LEAD_SEC) * 100) / 100);
+  } catch (error) {
+    console.warn("[TTS] 各ニュースの開始時刻を求められませんでした。", error);
+    return undefined;
+  }
 }
 
 async function synthesize(
