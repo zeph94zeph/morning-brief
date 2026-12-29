@@ -58,6 +58,7 @@ src/
 │   ├── archive.ts       # アプリの「過去」用 archive.json（公開中のものに今日の分を足す）
 │   ├── line.ts          # LINE Messaging API broadcast（端末の登録が無い日・通知に失敗した日の届け先）
 │   ├── notices.ts       # お知らせの文面（予備で配信した理由・失敗の知らせ）
+│   ├── audio-marks.ts   # 各ニュースが音声の何秒から始まるかを求める（ニュースを押すとそこから再生するため）
 │   ├── reader.ts        # アプリ用の site/brief.json と brief.mp3（Gemini 音声合成）を書き出す
 │   └── slack.ts         # 旧Slack配信。現在どこからも呼ばれていない
 └── utils/
@@ -72,6 +73,7 @@ src/
 `web/` や `src/settings.ts` を変えたときは `Publish App` ワークフローが、公開中のニュースを引き継いですぐ公開する（通知は送らない）。
 保存した記事と通知の登録内容は、端末の中だけに置く。要約は Gemini の音声合成で `brief.mp3` にし、
 ページは普通の音声として再生する（画面を消しても止まらない・ロック画面で操作できる）。
+ニュースを押すと、`brief.json` の `marks`（各ニュースの開始秒）を使ってそこから再生する。
 音声づくりに失敗した日は、端末内蔵の読み上げ機能で代用する（こちらは画面を消すと止まる）。
 配信文の長さは `src/settings.ts` の `brief`、使うモデルは `claude.model` で変える。
 

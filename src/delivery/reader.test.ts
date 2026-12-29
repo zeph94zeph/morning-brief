@@ -74,6 +74,9 @@ describe("writeReaderData", () => {
     expect((await stat(join(dir, "brief.mp3"))).size).toBeGreaterThan(0);
     const call = mockGenerate.mock.calls[0]![0];
     expect(call.config.responseModalities).toEqual(["AUDIO"]);
+    // 5分野1件ずつ + ツール1件。画面の並びと同じ数・同じ順
+    expect(json.marks).toHaveLength(6);
+    expect([...json.marks].sort((a: number, b: number) => a - b)).toEqual(json.marks);
   });
 
   it("アプリに出すリンクを config.json に書き出す", async () => {
