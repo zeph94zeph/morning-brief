@@ -70,7 +70,7 @@ const mockSettings: Settings = {
   previousBrief: { enabled: false, minAgeHours: 6, maxAgeHours: 48, timeoutMs: 1000 },
   delivery: { line: "fallback", push: { ttlHours: 12, timeoutMs: 1000, contact: "https://example.com" } },
   reader: {
-    archiveDays: 30, archiveAttempts: 1, archiveTimeoutMs: 1000, archiveRetryDelayMs: 0,
+    links: [], repoUrl: "", archiveDays: 30, archiveAttempts: 1, archiveTimeoutMs: 1000, archiveRetryDelayMs: 0,
     url: "",
     outputDir: "site",
     tts: { enabled: false, model: "tts", voice: "Kore", maxCharsPerRequest: 1500 },

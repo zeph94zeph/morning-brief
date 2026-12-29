@@ -1,6 +1,6 @@
 name: Publish App
 
-# アプリの画面（web/）を変えたとき、翌朝の配信を待たずに公開する。
+# アプリの画面（web/）や設定を変えたとき、翌朝の配信を待たずに公開する。
 # ニュースは作り直さず、公開中の brief.json・archive.json・音声をそのまま引き継ぐ。
 # LINE や通知には何も送らない。
 on:
@@ -9,6 +9,7 @@ on:
     branches: [main]
     paths:
       - 'web/**'
+      - 'src/settings.ts'
       - '.github/workflows/publish-app.yml'
 
 permissions:
@@ -30,6 +31,16 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+
+      - run: npm ci
+
+      # リンクなど、src/settings.ts で決めたもの（site/config.json）
+      - run: npm run app-config
 
       - name: 公開中のニュースを引き継ぐ
         env:
